@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eom-constructor"
+version = "0.1.0"
+description = "ЭОМ-Конструктор: расчёты и документы раздела ЭОМ"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.9,<3", "ezdxf>=1.4,<2", "openpyxl>=3.1,<4", "python-docx>=1.1,<2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13", "pip-audit>=2.7", "playwright>=1.49"]
+
+[tool.setuptools.packages.find]
+include = ["eom_core*", "eom_docs*", "eom_engine*"]
+
+[tool.setuptools.package-data]
+eom_core = ["tables/*.json"]
+eom_engine = ["example.json"]
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "C90"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # кириллица в строках — язык программы
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S108", "S603"]
+"desktop/smoke_engine.py" = ["S101", "S603"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+packages = ["eom_core", "eom_docs", "eom_engine"]
+
+[[tool.mypy.overrides]]
+module = ["ezdxf.*", "openpyxl.*", "docx.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

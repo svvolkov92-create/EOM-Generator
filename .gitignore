@@ -1,0 +1,24 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+node_modules/
+out/
+dist-engine/
+build-engine/
+release/
+desktop/.lint/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/binaries/engine/
+
+# Проекты и альбомы заказчика в открытый репозиторий не кладём
+*.eom
+*.dwg
+*.pdf
+*.docx
+*.xlsx
+# Шрифт ISOCPEUR принадлежит Autodesk
+*.ttf
