@@ -1,4 +1,7 @@
-"""Условные обозначения. Базовая точка — нижний вывод, провод идёт вверх. Высота аппарата 14 мм."""
+"""Условные обозначения.
+
+У аппаратов базовая точка — нижний вывод, высота 14 мм. У потребителей — верх: линия приходит сверху от шин.
+"""
 
 from __future__ import annotations
 
@@ -35,16 +38,16 @@ def _breaker() -> list[Part]:
 
 def _lamp() -> list[Part]:
     d = 3.2 * math.sqrt(0.5)
-    return [Circle(0, 3.2, 3.2, NORMAL), Segment(-d, 3.2 - d, d, 3.2 + d), Segment(-d, 3.2 + d, d, 3.2 - d)]
+    return [Circle(0, -3.2, 3.2, NORMAL), Segment(-d, -3.2 - d, d, -3.2 + d), Segment(-d, -3.2 + d, d, -3.2 - d)]
 
 
 def _socket() -> list[Part]:
-    arc = [(3.2 * math.cos(math.pi * i / 10), 5 - 3.2 * math.sin(math.pi * i / 10)) for i in range(11)]
-    return [Segment(0, 0, 0, 1.8, NORMAL), *_polyline(arc, NORMAL), Segment(-3.2, 5, 3.2, 5, NORMAL)]
+    arc = [(3.2 * math.cos(math.pi * i / 10), -5 + 3.2 * math.sin(math.pi * i / 10)) for i in range(11)]
+    return [Segment(0, 0, 0, -1.8, NORMAL), *_polyline(arc, NORMAL), Segment(-3.2, -5, 3.2, -5, NORMAL)]
 
 
 def _heater() -> list[Part]:
-    return [*_rectangle(-4, 0, 8, 4), *(Segment(x, 0, x, 4) for x in (-2.0, 0.0, 2.0))]
+    return [*_rectangle(-4, -4, 8, 4), *(Segment(x, -4, x, 0) for x in (-2.0, 0.0, 2.0))]
 
 
 SYMBOLS: dict[str, list[Part]] = {
@@ -53,11 +56,11 @@ SYMBOLS: dict[str, list[Part]] = {
     "RCD": _ellipse(0, 0, 3.2, 1.2),
     "METER": [*_rectangle(-4, 0, 8, 8), Segment(-4, 6, 4, 6), Label("Wh", 0, 1.8, 3, "middle")],
     "ATS": [*_rectangle(-6, 0, 12, 6), Label("АВР", 0, 1.6, 3, "middle")],
-    "MOTOR": [Circle(0, 3.6, 3.6, NORMAL), Label("М", 0, 2, 3.5, "middle")],
+    "MOTOR": [Circle(0, -3.6, 3.6, NORMAL), Label("М", 0, -5.2, 3.5, "middle")],
     "LAMP": _lamp(),
     "SOCKET": _socket(),
     "HEATER": _heater(),
-    "BOARD": [*_rectangle(-5, 0, 10, 5), Segment(-5, 1.2, 5, 1.2, 1.4), Segment(-5, 0.5, 5, 0.5, 1.0)],
-    "FLATS": [*_rectangle(-5, 0, 10, 6), Label("ЩК", 0, 1.6, 3, "middle")],
-    "LOAD": _rectangle(-4, 0, 8, 5),
+    "BOARD": [*_rectangle(-5, -5, 10, 5), Segment(-4.4, -3.9, 4.4, -3.9, 1.2), Segment(-4.4, -4.5, 4.4, -4.5, 0.7)],
+    "FLATS": [*_rectangle(-5, -6, 10, 6), Label("ЩК", 0, -4.4, 3, "middle")],
+    "LOAD": _rectangle(-4, -5, 8, 5),
 }

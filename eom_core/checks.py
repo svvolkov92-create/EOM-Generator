@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from .calc import LineResult, Result
+from .floors import flat_number
 from .model import Kind, KnownFault, Mode, Phase
 from .protocol import num
 from .tables import table, unverified
@@ -23,6 +24,7 @@ CONDITION_TITLES = {
     "drop": "Потеря напряжения больше предела",
     "far_fault": "Мал ток КЗ в конце линии",
     "start": "Аппарат может отключиться при пуске",
+    "fire": "Линия СПЗ неогнестойкая",
     "emergency": "Перегружена линия аварийного освещения",
 }
 
@@ -45,6 +47,7 @@ class Issue:
 
 def check(result: Result) -> list[Issue]:
     issues = [*_project(result), *_boards(result)]
+    issues.extend(_flats(result))
     for line in result.lines.values():
         issues.extend(_line(result, line))
     return sorted(issues, key=lambda i: i.level is not Level.ERROR)
@@ -84,6 +87,17 @@ def _boards(result: Result) -> Iterator[Issue]:
             yield Issue(Level.WARNING, "skew", "Фазы загружены неравномерно", text, f"СП 256, {data['clause']}", board.id)
 
 
+def _flats(result: Result) -> Iterator[Issue]:
+    """Скопированный стояк приносит с собой прежние номера квартир и щитов."""
+    seen: set[int] = set()
+    for board in result.tree.ordered:
+        own = {flat_number(board, i, j) for i in range(len(board.floors)) for j in range(len(board.lines))}
+        if twice := sorted(own & seen):
+            text = f"{board.name}: номера с {twice[0]} по {twice[-1]} уже есть на другом стояке."
+            yield Issue(Level.WARNING, "flats", "Повторяются номера квартир", text, "", board.id)
+        seen |= own
+
+
 def _line(result: Result, item: LineResult) -> Iterator[Issue]:
     line, choice = item.line, item.choice
 
@@ -98,13 +112,17 @@ def _line(result: Result, item: LineResult) -> Iterator[Issue]:
         yield issue(level, condition.key, CONDITION_TITLES[condition.key], detail, condition.source)
     if not line.length_m:
         yield issue(Level.ERROR, "length", "Не задана длина линии", "Без длины нельзя проверить потерю напряжения и отключение КЗ.")
-    if line.load is not None and not line.load.unit_kw and line.load.kind is not Kind.FLATS:
+    if line.board_id and (floors := result.tree.boards[line.board_id].floors) and line.length_m < floors[-1].offset_m:
+        yield issue(Level.ERROR, "riser", "Стояк короче своей высоты", f"До верхнего щита не меньше {num(floors[-1].offset_m, 1)} м.")
+    if line.load is not None and line.fixed is None and not line.load.unit_kw and line.load.kind is not Kind.FLATS:
         yield issue(Level.ERROR, "power", "Не задана мощность", "Обязательное поле не заполнено.")
     yield from _device(result, item, issue)
 
 
 def _device(result: Result, item: LineResult, issue) -> Iterator[Issue]:  # type: ignore[no-untyped-def]
     line, device = item.line, item.choice.device
+    if line.fixed is not None:
+        yield issue(Level.WARNING, "fixed", "Нагрузка задана инженером", f"Рр = {num(line.fixed.p_kw)} кВт: {line.fixed.reason}.")
     margin = (device.rated_a - item.current_a) / device.rated_a * 100
     if 0 <= margin < SMALL_MARGIN:
         yield issue(Level.WARNING, "margin", "Малый запас по току", f"{num(margin, 1)} % номинала {device.rated_a} А.")

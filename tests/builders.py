@@ -11,13 +11,17 @@ _ids = count(1)
 KNOWN = {"kind": "known", "ik3_ka": 6, "ik1_ka": 3.5, "origin": "тест"}
 
 
+def route(length: float, way: str = "tray") -> list[dict[str, Any]]:
+    return [{"way": way, "length_m": length}]
+
+
 def load(name: str, kind: str, kw: float = 0, qty: int = 1, phase: str = "ABC", length: float = 20, **extra: Any) -> dict[str, Any]:
     fields = {k: extra.pop(k) for k in list(extra) if k in LINE_FIELDS}
-    return {"id": f"l{next(_ids)}", "name": name, "phase": phase, "length_m": length, **fields, "load": {"kind": kind, "qty": qty, "unit_kw": kw, **extra}}
+    return {"id": f"l{next(_ids)}", "name": name, "phase": phase, "route": route(length), **fields, "load": {"kind": kind, "qty": qty, "unit_kw": kw, **extra}}
 
 
 def feed(board_id: str, length: float = 20, **extra: Any) -> dict[str, Any]:
-    return {"id": f"f_{board_id}", "name": f"Питание {board_id}", "board_id": board_id, "length_m": length, **extra}
+    return {"id": f"f_{board_id}", "name": f"Питание {board_id}", "board_id": board_id, "route": route(length), **extra}
 
 
 def project(boards: dict[str, list[dict[str, Any]]], *, source: dict[str, Any] | None = None, info: dict[str, Any] | None = None, **settings: Any) -> Project:
@@ -31,4 +35,17 @@ def project(boards: dict[str, list[dict[str, Any]]], *, source: dict[str, Any] |
     )
 
 
-LINE_FIELDS = {"section", "reserved", "moment_length_m", "laying", "ambient_c", "grouped", "metal", "device_a", "cable_mm2", "override_reason"}
+LINE_FIELDS = {
+    "section",
+    "reserved",
+    "moment_length_m",
+    "ambient_c",
+    "grouped",
+    "brand",
+    "fixed",
+    "arc",
+    "device_a",
+    "cable_mm2",
+    "override_reason",
+    "route",
+}

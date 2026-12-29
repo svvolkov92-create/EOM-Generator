@@ -56,7 +56,7 @@ export function toast(text) {
 }
 
 /** Вопрос с кнопками. Возвращает значение кнопки и поля формы; закрытие — пустая строка. */
-export function ask(title, body, buttons) {
+export function ask(title, body, buttons, wide = false) {
   const dialog = $('#dialog');
   const form = h(
     'form',
@@ -69,6 +69,12 @@ export function ask(title, body, buttons) {
       buttons.map(([value, text, main]) => h('button', {class: main ? 'btn pri' : 'btn', value}, text)),
     ),
   );
+  form.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.target.tagName !== 'INPUT') return;
+    event.preventDefault(); // иначе браузер нажал бы первую кнопку, то есть «Отмена»
+    $('.btn.pri', form).click();
+  });
+  dialog.className = wide ? 'wide-dialog' : '';
   dialog.replaceChildren(form);
   dialog.returnValue = '';
   dialog.showModal();

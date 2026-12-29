@@ -48,7 +48,9 @@ def test_section_sum():
 )
 def test_voltage_drop_close_to_moment_method(kw, metres, mm2, metal, percent):
     """В комплектах потери посчитаны по моментам: C = 72 и 44. Отличие до 6 %: у нас сопротивления жил из ГОСТ 22483."""
-    line = load("Линия", "builtin", kw, length=metres, metal=metal, cable_mm2=mm2, override_reason="сверка", cos=0.9999)
+    line = load(
+        "Линия", "builtin", kw, length=metres, brand={"cu": "ВВГнг(А)-LS", "al": "АВВГнг(А)-LS"}[metal], cable_mm2=mm2, override_reason="сверка", cos=0.9999
+    )
     ours = next(iter(calculate(project({"vru": [line]}, hot_c=40)).lines.values())).choice.drop
     assert ours == pytest.approx(percent, rel=0.06)
 

@@ -18,6 +18,8 @@ export const state = {
   zoom: 0,
   consumers: true,
   folded: new Set(),
+  catalog: null,
+  clipboard: null,
 };
 
 const undoStack = [];
@@ -58,6 +60,15 @@ export function newId(prefix) {
   return id;
 }
 
+export const allLines = () => state.project.boards.flatMap(b => b.lines);
+export const lengthOf = line => line.route.reduce((sum, part) => sum + part.length_m, 0);
+export const isManual = line => Boolean(line.device_a || line.cable_mm2 || line.brand);
+
+export const wayTitle = part => {
+  const way = state.catalog.ways.find(w => w.id === part.way);
+  return `${way.title}${way.pipe && part.diameter_mm ? ` Ø${part.diameter_mm}` : ''}`;
+};
+
 /** Правка проекта. Подряд идущие правки одного поля отменяются одним шагом. */
 export function change(edit, key = '') {
   const now = Date.now();
@@ -69,6 +80,10 @@ export function change(edit, key = '') {
   lastKey = key;
   lastTime = now;
   edit(state.project);
+  for (const line of allLines()) {
+    // Приведённая длина не бывает больше полной: после укорочения линии считается заново.
+    if (line.moment_length_m !== null && line.moment_length_m > lengthOf(line)) line.moment_length_m = null;
+  }
   touched();
 }
 

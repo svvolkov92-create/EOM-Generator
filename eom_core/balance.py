@@ -21,7 +21,7 @@ def balance_phases(project: Project, board_id: str) -> Project:
     top = tree.boards[board_id]
     if tree.board_phase(top) is not Phase.ABC:
         return copy
-    branch = [b for b in _below(tree, top) if tree.board_phase(b) is Phase.ABC]
+    branch = [b for b in _below(tree, top) if tree.board_phase(b) is Phase.ABC and not b.floors]
     sums = {b.id: dict.fromkeys(SINGLE, 0.0) for b in branch}
     totals = {b.id: sum(_weight(copy, tree, line) for line in b.lines) or 1.0 for b in branch}
     movable = [(b, line, _weight(copy, tree, line)) for b in branch for line in b.lines if line.phase is not Phase.ABC]

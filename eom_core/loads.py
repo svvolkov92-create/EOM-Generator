@@ -209,6 +209,8 @@ def _add_flats(total: _Sum, house: bool) -> None:
         if not count:
             continue
         specific = flat_kw(stove, count)
+        # Удельная нагрузка уже усреднена по квартирам; остаток от деления на три фазы неравномерностью не считается.
+        even = count >= 3 and len({x.phase for x in flats}) == 3
         k = settings.k_flats if house and count >= 6 else 1.0
         # Удельная нагрузка берётся по всем квартирам узла, а не по каждой линии отдельно.
         total.rows.append(
@@ -218,7 +220,7 @@ def _add_flats(total: _Sum, house: bool) -> None:
                 specific * count,
                 k,
                 specific * count * k,
-                sum(_flat_part(total, x, specific * k) for x in flats),
+                sum(_flat_part(total, x, specific * k, even) for x in flats),
                 f"{num(specific, 3)} кВт/кв., табл. 7.1" + (f", kп.к = {num(k)}" if k != 1 else ""),
             )
         )
@@ -234,10 +236,10 @@ def _add_flats(total: _Sum, house: bool) -> None:
         )
 
 
-def _flat_part(total: _Sum, leaf: Leaf, specific: float) -> float:
+def _flat_part(total: _Sum, leaf: Leaf, specific: float, even: bool) -> float:
     p = specific * leaf.load.qty
     cos = power_factor(leaf.load)
-    total._spread(leaf.phase, p / cos)
+    total._spread(Phase.ABC if even else leaf.phase, p / cos)
     return p * math.tan(math.acos(cos))
 
 

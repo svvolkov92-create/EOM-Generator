@@ -1,7 +1,9 @@
 // Панель справа от схемы: параметры выбранной линии и объяснение выбора.
 import {h, options} from './dom.js';
-import {below, boardOf, lineOf, ownerOf, pathTo, root, state} from './state.js';
-import {LAYINGS, METALS, num, RATINGS, SECTIONS, STOVES, typed} from './words.js';
+import {boardOptions} from './dialogs.js';
+import {routeText} from './editor.js';
+import {boardOf, isManual, lengthOf, lineOf, ownerOf, pathTo, root, state} from './state.js';
+import {num, STOVES, typed} from './words.js';
 
 const row = (title, control) => h('div', {class: 'row'}, h('label', {}, title), control);
 const group = (title, ...items) => h('fieldset', {class: 'fs'}, h('legend', {}, title), items);
@@ -11,6 +13,7 @@ export function side() {
   if (!line) return house();
   const r = state.result?.lines[line.id];
   const owner = ownerOf(line.id);
+  const inFloor = owner.floors.length > 0;
   const at = field => ({key: `side/${line.id}/${field}`, path: `${line.id}/${field}`});
   const number = (field, title, value, empty) =>
     row(
@@ -39,13 +42,19 @@ export function side() {
     ),
     r && h('p', {}, `${r.device}, ${r.cable} мм². ${sentence(r.decided_by)}.`),
     line.board_id && state.page === 'tree' && h('button', {class: 'btn sm', data: {board: line.board_id}}, 'Открыть щит'),
+    decision(line, r, at),
     r && conditions(r),
     group(
       'Линия',
-      row(
-        'Питается от',
-        h('select', {class: 'inp', data: {key: `side/${line.id}/move`, move: line.id}, 'aria-label': 'Питается от'}, parents(line, owner)),
-      ),
+      !inFloor &&
+        row(
+          'Питается от',
+          h(
+            'select',
+            {class: 'inp', data: {key: `side/${line.id}/move`, move: line.id}, 'aria-label': 'Питается от'},
+            boardOptions(owner.id, line.board_id ? boardOf(line.board_id) : null),
+          ),
+        ),
       owner === root() &&
         choice(
           'section',
@@ -57,19 +66,31 @@ export function side() {
           line.section,
           'integer',
         ),
-      number('length_m', 'Длина, м', line.length_m),
+      row('Длина, м', h('button', {class: 'btn sm', data: {edit: 'length', line: line.id}}, num(lengthOf(line), 1))),
+      row(routeText(line), h('button', {class: 'btn sm', data: {edit: 'route', line: line.id}}, 'Прокладка…')),
       number('moment_length_m', 'Приведённая длина, м', line.moment_length_m, true),
-      choice('laying', 'Прокладка', Object.entries(LAYINGS), line.laying),
-      choice('metal', 'Жилы', Object.entries(METALS), line.metal),
       number('ambient_c', 'Температура, °C', line.ambient_c),
       number('grouped', 'Кабелей вместе', line.grouped),
-      flag('reserved', 'Два ввода через АВР', line.reserved),
+      !inFloor && flag('reserved', 'Два ввода через АВР', line.reserved),
+      line.load && choice('arc', 'УЗДП', ARC, line.arc === null ? '' : line.arc ? 'yes' : 'no', 'rule'),
     ),
-    line.load && consumer(line, number, choice, flag, at),
-    override(line),
+    group(
+      'Нагрузка',
+      row(
+        line.fixed ? `Задано: ${num(line.fixed.p_kw)} кВт` : `Рр ${num(r?.p)} кВт`,
+        h('button', {class: 'btn sm', data: {edit: 'load', line: line.id}}, 'Изменить…'),
+      ),
+      line.fixed && h('p', {class: 'note'}, line.fixed.reason),
+    ),
+    line.load && !inFloor && consumer(line, number, choice, flag, at),
   ];
 }
 
+const ARC = [
+  ['', 'по правилам'],
+  ['yes', 'есть'],
+  ['no', 'нет'],
+];
 const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
 
 function consumer(line, number, choice, flag, at) {
@@ -106,13 +127,6 @@ function consumer(line, number, choice, flag, at) {
   );
 }
 
-function parents(line, owner) {
-  const own = line.board_id ? below(boardOf(line.board_id)) : [];
-  return state.project.boards
-    .filter(b => !own.includes(b))
-    .map(b => h('option', {value: b.id, selected: b === owner}, `${'\u00a0\u00a0'.repeat(pathTo(b).length - 1)}${b.name}`));
-}
-
 function conditions(r) {
   return h(
     'div',
@@ -130,44 +144,24 @@ function conditions(r) {
   );
 }
 
-function override(line) {
-  const manual = line.device_a || line.cable_mm2;
+function decision(line, r, at) {
+  const button = (kind, text) => h('button', {class: 'btn sm', data: {edit: kind, line: line.id}}, text);
   return group(
-    'Решение инженера',
-    h(
-      'form',
-      {data: {override: line.id}},
-      row(
-        'Автомат, А',
-        h(
-          'select',
-          {class: 'inp', name: 'device', data: {key: `ov-device-${line.id}`}, 'aria-label': 'Автомат'},
-          options([['', 'авто'], ...RATINGS.map(a => [a, a])], line.device_a),
-        ),
-      ),
-      row(
-        'Сечение, мм²',
-        h(
-          'select',
-          {class: 'inp', name: 'cable', data: {key: `ov-cable-${line.id}`}, 'aria-label': 'Сечение'},
-          options([['', 'авто'], ...SECTIONS.map(s => [s, typed(s)])], line.cable_mm2),
-        ),
-      ),
+    'Аппарат и кабель',
+    row(r?.device ?? 'Автомат', button('device', 'Выбрать…')),
+    row(r?.cable ?? 'Кабель', button('cable', 'Выбрать…')),
+    (line.device_a || line.cable_mm2) &&
       row(
         'Причина',
         h('input', {
           class: 'inp',
-          name: 'reason',
           value: line.override_reason,
           maxlength: 200,
-          data: {key: `ov-reason-${line.id}`},
           'aria-label': 'Причина замены',
+          data: {...at('override_reason'), kind: 'text'},
         }),
       ),
-      h('button', {class: 'btn sm'}, 'Применить'),
-      ' ',
-      manual && h('button', {class: 'btn sm', type: 'button', data: {auto: line.id}}, 'Вернуть автоматический подбор'),
-    ),
+    isManual(line) && h('button', {class: 'btn sm', data: {auto: line.id}}, 'Вернуть автоматический подбор'),
   );
 }
 

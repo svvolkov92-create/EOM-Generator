@@ -58,8 +58,9 @@ def open_board(page, name):
 
 
 def test_tree_shows_nested_boards(page):
-    assert "Щитов 8, ступеней 3" in page.inner_text("#page")
-    assert page.locator("#view .hit").count() == 8
+    assert "Щитов 12, ступеней 3" in page.inner_text("#page")
+    assert page.locator("#view .hit[data-kind=board]").count() == 12
+    assert page.locator("#view .hit[data-kind=section]").count() == 2
 
 
 def test_edit_recalculates_and_keeps_the_cursor(page):
@@ -79,7 +80,7 @@ def test_bad_value_is_explained_and_does_not_break_the_screen(page):
     open_board(page, "ЩС-ИТП")
     page.locator("#page tr[data-pick]").nth(0).get_by_label("Длина, м").fill("99999")
     page.wait_for_selector("#problem:not([hidden])")
-    assert "length_m" in page.inner_text("#problem")
+    assert "Длина" in page.inner_text("#problem") or "length_m" in page.inner_text("#problem")
     page.keyboard.press("Control+z")
     page.wait_for_selector("#problem", state="hidden")
 
@@ -98,20 +99,170 @@ def test_board_cannot_feed_itself(page):
     values = page.locator("#side select[data-move] option").evaluate_all("o => o.map(x => x.value)")
     assert "shop" not in values
     assert "light" not in values
+    assert "floor1" not in values  # этажный щит питает только квартиры
     assert "odn" in values
 
 
-def test_override_needs_a_reason(page):
+def cell(page, line, field):
+    return page.locator(f"#view .hit[data-kind=cell][data-id='{line}'][data-field={field}]")
+
+
+def lines_of(page, board):
+    """Идентификаторы линий щита в порядке схемы."""
+    page.wait_for_function("b => document.querySelector('#sheetTitle').textContent.includes(b)", arg=board)
+    return page.locator("#view .hit[data-kind=line]").evaluate_all("x => x.map(e => e.dataset.id)")
+
+
+def toasted(page, text):
+    page.wait_for_function("t => document.querySelector('#toast').textContent.includes(t)", arg=text)
+
+
+def test_length_is_typed_on_the_scheme_and_tab_goes_on(page):
     open_board(page, "ЩО")
-    page.locator("#page tr[data-pick]").nth(0).click()
-    form = page.locator("#side form")
-    form.get_by_label("Сечение").select_option("4")
-    form.get_by_text("Применить").click()
-    assert "причину" in page.inner_text("#toast")
-    form.get_by_label("Причина замены").fill("есть на складе")
-    form.get_by_text("Применить").click()
+    first, second = lines_of(page, "ЩО")[:2]
+    cell(page, first, "length").click()
+    page.keyboard.type("33,5")
+    page.keyboard.press("Tab")
+    page.keyboard.type("44")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('33,5')")
+    lengths = page.locator("#page tr[data-pick]").get_by_label("Длина, м").evaluate_all("x => x.map(e => e.value)")
+    assert lengths[:2] == ["33,5", "44"]
+    assert second != first
+
+
+def test_load_is_overridden_on_the_scheme_and_returned(page):
+    cell(page, "f_shop", "device").wait_for()
+    page.locator("#view .hit[data-kind=board][data-id=shop]").click(button="right")
+    page.get_by_role("menuitem", name="Задать нагрузку…").click()
+    page.get_by_label("Рр, кВт").fill("30")
+    page.keyboard.press("Enter")
+    toasted(page, "причину")
+    page.get_by_label("Причина").fill("задание арендатора")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.querySelector('#side').innerText.includes('Задано: 30 кВт')")
+    page.locator("#side [data-edit=load]").click()
+    page.get_by_text("Вернуть расчёт").click()
+    page.wait_for_function("() => !document.querySelector('#side').innerText.includes('Задано')")
+
+
+def test_suitable_cable_is_one_click_and_unsuitable_needs_a_reason(page):
+    open_board(page, "ЩО")
+    line = lines_of(page, "ЩО")[0]
+    cell(page, line, "cable").click()
+    page.locator(".offers > .offer", has_text="3×4").click()
+    page.wait_for_function("() => document.querySelector('#side').innerText.includes('ВВГнг(А)-LS 3×4')")
+    page.locator("#nav button[data-page=tree]").click()
+    cell(page, "f_shop", "cable").click()
+    page.locator(".offers summary").click()
+    page.locator(".offers details .offer").first.click()
+    page.get_by_text("Применить").click()
+    toasted(page, "причину")
+    page.get_by_label("Причина замены").first.fill("есть на складе")
+    page.locator("#float").get_by_text("Применить").click()
     page.wait_for_function("() => document.querySelector('#side').innerText.includes('есть на складе')")
-    assert "3×4" in page.inner_text("#side")
+    page.get_by_text("Вернуть автоматический подбор").click()
+    page.wait_for_function("() => !document.querySelector('#side').innerText.includes('есть на складе')")
+
+
+def test_route_is_written_by_parts(page):
+    open_board(page, "ЩО")
+    line = lines_of(page, "ЩО")[0]
+    cell(page, line, "route").click()
+    page.get_by_text("Добавить участок").click()
+    part = page.locator("#float .parts .part").nth(1)
+    part.get_by_label("Способ прокладки").select_option(label="труба ПНД")
+    part.get_by_label("Длина участка, м").fill("12")
+    part.get_by_label("Диаметр трубы, мм").fill("25")
+    page.locator("#float").get_by_text("Применить").click()
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('ПНД')")
+    assert "Ø25" in page.inner_text("#side")
+
+
+def test_brands_are_asked_before_selection(page):
+    page.locator("#page [data-act=autoSelect]").click()
+    for name in ("ВВГнг(А)-LS", "АВВГнг(А)-LS"):
+        page.get_by_label(f"{name}: Питающие линии", exact=True).uncheck()
+    assert page.locator("#dialog .btn.pri").is_disabled()
+    page.get_by_label("ППГнг(А)-HF: Питающие линии").check()
+    page.locator("#dialog").get_by_label("Решения, принятые вручную").select_option("all")
+    page.locator("#dialog").get_by_role("button", name="Подобрать").click()
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('ППГнг(А)-HF')")
+    assert "АВВГ" not in page.inner_text("#view")
+
+
+def test_menu_enters_copies_and_removes(page):
+    def menu(board, item):
+        page.locator(f"#view .hit[data-kind=board][data-id={board}]").click(button="right")
+        page.get_by_role("menuitem", name=item, exact=True).click()
+
+    menu("vent", "Копировать")
+    menu("shop", "Вставить сюда")
+    toasted(page, "ЩВ-2: добавлено в ЩСКП")
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=board]').length === 13")
+    menu("vent", "Удалить щит")
+    page.locator("#dialog").get_by_role("button", name="Удалить").click()
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=board]').length === 12")
+    menu("shop", "Войти в щит")
+    page.wait_for_function("() => document.querySelector('.name').value === 'ЩСКП'")
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")
+    page.wait_for_function("() => document.querySelector('#undo').disabled")
+
+
+def centre(page, selector):
+    box = page.locator(selector).bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def test_board_is_dragged_on_the_scheme(page):
+    page.locator("#modes [data-mode=scheme]").click()
+    page.wait_for_timeout(200)
+    page.mouse.move(*centre(page, "#view .hit[data-kind=board][data-id=light]"))
+    page.mouse.down()
+    page.mouse.move(*centre(page, "#view .hit[data-kind=board][data-id=itp]"), steps=5)
+    assert page.locator(".ghost").inner_text() == "ЩО"
+    page.mouse.up()
+    toasted(page, "Питание теперь от ЩС-ИТП")
+    page.wait_for_timeout(400)
+    page.mouse.move(*centre(page, "#view .hit[data-kind=board][data-id=itp]"))
+    page.mouse.down()
+    page.mouse.move(*centre(page, "#view .hit[data-kind=section][data-id='2']"), steps=5)
+    page.mouse.up()
+    toasted(page, "ВРУ, секция 2")
+
+
+def test_double_click_enters_the_board(page):
+    page.locator("#view .hit[data-kind=board][data-id=vent]").dblclick()
+    page.wait_for_function("() => document.querySelector('.name')?.value === 'ЩВ'")
+
+
+def test_floor_boards_are_made_by_the_form(page):
+    page.locator("#page [data-act=floors]").click()
+    dialog = page.locator("#dialog")
+    dialog.get_by_label("Последний жилой этаж").fill("")
+    page.wait_for_function("() => document.querySelector('.answer').textContent === 'Заполните числа.'")
+    assert dialog.locator(".btn.pri").is_disabled()
+    dialog.get_by_label("Последний жилой этаж").fill("13")
+    dialog.get_by_label("Щитов на этаже").fill("2")
+    page.wait_for_function("() => document.querySelector('.answer').textContent.includes('Квартир 96, № 1–96')")
+    assert "ЩЭ2.1 … ЩЭ13.2" in dialog.inner_text()
+    dialog.get_by_role("button", name="Создать щиты и схемы").click()
+    toasted(page, "Создано этажных щитов: 24")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('Таблица фазировки квартир')")
+    assert "Этажные щиты стояка: 6" in page.inner_text("#page")
+    assert page.locator("#problem").is_hidden()
+
+
+def test_edit_window_renames_and_moves(page):
+    page.locator("#nav button[data-board=vent]").click(button="right")
+    page.get_by_role("menuitem", name="Изменить…").click()
+    dialog = page.locator("#dialog")
+    dialog.get_by_label("Обозначение щита").fill("ЩВ-1")
+    dialog.get_by_label("Питается от").select_option(label="\u00a0\u00a0ЩСКП")
+    dialog.get_by_role("button", name="Применить").click()
+    toasted(page, "Питание теперь от ЩСКП")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('ЩВ-1')")
 
 
 def test_project_text_is_never_markup(page):

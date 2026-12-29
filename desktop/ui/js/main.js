@@ -1,10 +1,52 @@
 // Сборка экрана и обработка событий.
-import {attempt, BUTTONS, copyLine, mayDiscard, moveLine, release, removeLine, setKind, start} from './actions.js';
+import {
+  addBoard,
+  addLine,
+  attempt,
+  balance,
+  copy,
+  createNew,
+  enter,
+  foldAll,
+  mayDiscard,
+  moveLine,
+  openFile,
+  paste,
+  release,
+  removeLine,
+  repeat,
+  resetChoice,
+  save,
+  selectedBoard,
+  setKind,
+  start,
+} from './actions.js';
+import {autoSelect, editLine, floorForm, moveTo, removeAsked} from './dialogs.js';
 import {$, h, redraw, svgNode, toast} from './dom.js';
+import './drag.js';
+import {openEditor} from './editor.js';
 import {call, guardClose} from './host.js';
+import {openMenu} from './menu.js';
 import {badge, issuesOf, page, WITH_SHEET} from './pages.js';
 import {side} from './side.js';
-import {below, boardOf, canRedo, canUndo, change, lineOf, redo, root, select, selectLine, state, subscribe, undo} from './state.js';
+import {
+  below,
+  boardOf,
+  canRedo,
+  canUndo,
+  change,
+  feeders,
+  isManual,
+  lineOf,
+  ownerOf,
+  redo,
+  root,
+  select,
+  selectLine,
+  state,
+  subscribe,
+  undo,
+} from './state.js';
 import {num, parse} from './words.js';
 
 // --- отрисовка ------------------------------------------------------------------------------------------------------
@@ -16,10 +58,11 @@ function navigation() {
     const folded = state.folded.has(board.id);
     const issues = folded ? below(board).flatMap(b => issuesOf(b.id)) : issuesOf(board.id);
     const power = state.result?.boards[board.id]?.worst.p;
+    const feeder = feeders().get(board.id)?.line.id;
     return [
       h(
         'div',
-        {class: 'nt'},
+        {class: 'nt', data: {drop: board.id, menu: feeder ?? '', ...(feeder && {drag: feeder})}, draggable: Boolean(feeder)},
         Array.from({length: depth}, () => h('i', {class: 'gd'})),
         h(
           'button',
@@ -119,7 +162,8 @@ function highlight() {
   const board = state.line && lineOf(state.line)?.board_id;
   for (const hit of $('#view').querySelectorAll('.hit')) {
     const {id, kind} = hit.dataset;
-    hit.classList.toggle('on', kind === 'line' ? id === state.line : id === (board ?? (state.line ? '' : root().id)));
+    const chosen = {line: id === state.line, board: id === (board ?? (state.line ? '' : root().id))};
+    hit.classList.toggle('on', Boolean(chosen[kind]));
   }
 }
 
@@ -142,16 +186,17 @@ const VALUES = {
   choice: node => node.value,
   integer: node => Number(node.value),
   flag: node => node.checked,
+  rule: node => ({yes: true, no: false})[node.value] ?? null,
   number: node => {
     const value = parse(node.value);
     return value === null && !node.dataset.empty ? undefined : value;
   },
 };
 
-/** Путь: «id линии/поле.поле» или «раздел.поле» проекта. */
+/** Путь: «id линии/поле.поле», «@id щита/поле.поле» или «раздел.поле» проекта. */
 function assign(project, path, value) {
   const [head, tail] = path.includes('/') ? path.split('/') : [null, path];
-  let target = head ? lineOf(head) : project;
+  let target = !head ? project : head.startsWith('@') ? boardOf(head.slice(1)) : lineOf(head);
   const keys = tail.split('.');
   const last = keys.pop();
   for (const key of keys) target = target[key];
@@ -223,33 +268,119 @@ function switchSource(kind) {
   });
 }
 
-document.addEventListener('submit', event => {
-  const id = event.target.dataset.override;
-  if (!id) return;
-  event.preventDefault();
-  const data = new FormData(event.target);
-  const [device, cable, reason] = ['device', 'cable', 'reason'].map(name => String(data.get(name)).trim());
-  if ((device || cable) && !reason) return toast('Укажите причину: она попадёт в отчёт.');
-  return change(() =>
-    Object.assign(lineOf(id), {
-      device_a: device ? Number(device) : null,
-      cable_mm2: cable ? Number(cable) : null,
-      override_reason: device || cable ? reason : '',
-    }),
+// --- меню по правой кнопке -------------------------------------------------------------------------------------------
+
+const at = event => ({left: event.clientX, top: event.clientY, bottom: event.clientY});
+
+function boardMenu(id, event) {
+  const board = boardOf(id);
+  const feeder = feeders().get(id);
+  const line = feeder?.line;
+  const inFloor = board.floors.length > 0;
+  const {clipboard} = state;
+  const own = feeder?.board === root() ? line.section : 0;
+  return [
+    ['Войти в щит', () => enter(id), 'main'],
+    line && ['Изменить…', () => editLine(line.id)],
+    line && ['Задать нагрузку…', () => openEditor('load', line.id, at(event))],
+    line && ['Способ прокладки…', () => openEditor('route', line.id, at(event))],
+    null,
+    [inFloor ? 'Добавить квартиру' : 'Добавить линию', () => addLine(id)],
+    !inFloor && ['Добавить щит внутрь', () => addBoard(id)],
+    !inFloor && ['Этажные щиты по анкете…', () => floorForm(id)],
+    null,
+    line && ['Копировать', () => copy(line.id)],
+    ['Вставить сюда', () => paste(id), clipboard && !(inFloor && clipboard.line.board_id) ? '' : 'off'],
+    line && ['Повторить рядом', () => repeat(line.id)],
+    line && ['Переместить в…', () => moveTo(line.id)],
+    own && [`Перенести в секцию ${3 - own}`, () => moveLine(line.id, root().id, 3 - own)],
+    null,
+    ['Подобрать кабели и автоматы…', () => autoSelect(line?.id)],
+    !inFloor && ['Разложить по фазам', () => balance(id), state.result?.boards[id]?.phase === 'ABC' ? '' : 'off'],
+    line && null,
+    line && ['Удалить щит', () => removeAsked(line.id), 'danger'],
+  ];
+}
+
+function lineMenu(line, event) {
+  const inFloor = ownerOf(line.id).floors.length > 0;
+  return [
+    ['Изменить…', () => editLine(line.id), 'main'],
+    ['Нагрузка…', () => openEditor('load', line.id, at(event))],
+    ['Длина…', () => openEditor('length', line.id, at(event))],
+    ['Способ прокладки…', () => openEditor('route', line.id, at(event))],
+    null,
+    ['Выбрать автомат…', () => openEditor('device', line.id, at(event))],
+    ['Выбрать кабель…', () => openEditor('cable', line.id, at(event))],
+    ['Подобрать кабели и автоматы…', () => autoSelect(line.id)],
+    isManual(line) && ['Вернуть автоматический подбор', () => resetChoice(line.id)],
+    null,
+    ['Копировать', () => copy(line.id)],
+    ['Повторить', () => repeat(line.id)],
+    !inFloor && ['Переместить в…', () => moveTo(line.id)],
+    null,
+    ['Удалить линию', () => removeAsked(line.id), 'danger'],
+  ];
+}
+
+/** id — линия; пустая строка — щит, на экране которого щёлкнули. */
+function showMenu(id, event) {
+  const line = id && lineOf(id);
+  const board = line ? line.board_id : state.page === 'board' && !event.target.closest('#nav') ? state.board : root().id;
+  if (line) selectLine(line.id);
+  const items = board ? boardMenu(board, event) : lineMenu(line, event);
+  const title = board ? boardOf(board).name : line.name;
+  openMenu(
+    event.clientX,
+    event.clientY,
+    title,
+    items.filter(x => x || x === null),
   );
+}
+
+document.addEventListener('contextmenu', event => {
+  if (event.target.matches('input, select, textarea') && !event.target.closest('tr[data-menu]')) return;
+  const hit = event.target.closest('.hit');
+  const row = event.target.closest('[data-menu]');
+  if (!hit && !row && !event.target.closest('#view')) return;
+  event.preventDefault();
+  if (!hit) return showMenu(row?.dataset.menu ?? '', event);
+  const {kind, id} = hit.dataset;
+  if (kind === 'section') return showMenu('', event);
+  return showMenu(kind === 'board' ? (feeders().get(id)?.line.id ?? '') : id, event);
 });
 
 // --- щелчки ---------------------------------------------------------------------------------------------------------
 
+const ACTIONS = {
+  new: createNew,
+  open: openFile,
+  save: () => save(),
+  saveAs: () => save(true),
+  undo,
+  redo,
+  balance: () => balance(),
+  addLine: () => addLine(),
+  addBoard: () => addBoard(state.page === 'tree' ? selectedBoard() : state.board),
+  removeBoard: () => removeAsked(feeders().get(state.board).line.id),
+  autoSelect: () => autoSelect(state.line),
+  floors: () => floorForm(state.page === 'tree' ? root().id : state.board),
+  fold: foldAll,
+};
+
 const CLICKS = {
-  act: value => BUTTONS[value](),
+  act: value => ACTIONS[value](),
+  edit: (field, {line}, node) => {
+    selectLine(line);
+    return openEditor(field, line, node.getBoundingClientRect());
+  },
   release: value => {
     const kinds = [...document.querySelectorAll('[data-document]:checked')].map(x => x.dataset.document);
     return kinds.length ? release(kinds, value === 'draft') : toast('Выберите хотя бы один документ.');
   },
-  copy: copyLine,
+  copy: repeat,
   remove: removeLine,
-  auto: id => change(() => Object.assign(lineOf(id), {device_a: null, cable_mm2: null, override_reason: ''})),
+  auto: id => resetChoice(id),
   fold: id => {
     if (!state.folded.delete(id)) state.folded.add(id);
     select({});
@@ -260,7 +391,7 @@ const CLICKS = {
       ? select({page: 'board', board: id, line: data.line || null, sheet: 0, mode: state.mode === 'data' ? 'split' : state.mode})
       : select({page: data.open}),
   page: value => select({page: value}),
-  board: id => select({page: 'board', board: id, line: null, sheet: 0}),
+  board: enter,
   mode: value => select({mode: value}),
   sheet: value => select({sheet: Number(value)}),
   zoom: value => {
@@ -270,24 +401,33 @@ const CLICKS = {
 };
 
 document.addEventListener('click', event => {
+  if (event.target.closest('#float, #dialog')) return;
   const button = event.target.closest('button');
   if (button) {
+    if ('more' in button.dataset) return showMenu(button.dataset.more, event);
     const name = Object.keys(CLICKS).find(key => key in button.dataset);
-    if (name) attempt(() => CLICKS[name](button.dataset[name], button.dataset));
+    if (name) attempt(() => CLICKS[name](button.dataset[name], button.dataset, button));
     return;
   }
   const hit = event.target.closest('.hit');
-  if (hit) {
-    const id =
-      hit.dataset.kind === 'line'
-        ? hit.dataset.id
-        : (state.project.boards.flatMap(b => b.lines).find(l => l.board_id === hit.dataset.id)?.id ?? null);
-    selectLine(id);
-    $('tr.sel')?.scrollIntoView({block: 'nearest'});
-    return;
-  }
+  if (hit) return clickSheet(hit);
   const row = event.target.closest('tr[data-pick]');
   if (row) selectLine(row.dataset.pick || null);
+});
+
+function clickSheet(hit) {
+  const {kind, id, field} = hit.dataset;
+  if (kind === 'section') return;
+  selectLine(kind === 'board' ? (feeders().get(id)?.line.id ?? null) : id);
+  $('tr.sel')?.scrollIntoView({block: 'nearest'});
+  if (kind === 'cell') attempt(() => openEditor(field, id, hit.getBoundingClientRect()));
+}
+
+document.addEventListener('dblclick', event => {
+  const hit = event.target.closest('.hit[data-kind=board]');
+  const row = event.target.closest('tr[data-drop]');
+  const id = hit?.dataset.id ?? (event.target.closest('button') ? null : row?.dataset.drop);
+  if (id && !row?.dataset.section) enter(id);
 });
 
 document.addEventListener('focusin', event => {
@@ -295,41 +435,9 @@ document.addEventListener('focusin', event => {
   if (row) selectLine(row.dataset.pick || null);
 });
 
-// --- перетаскивание -------------------------------------------------------------------------------------------------
-
-let dragged = null;
-const dropRow = event => event.target.closest?.('tr[data-drop]');
-const clearDrop = () => document.querySelectorAll('tr.over').forEach(x => x.classList.remove('over'));
-
-document.addEventListener('dragstart', event => {
-  const row = event.target.closest?.('tr[data-drag]');
-  if (!row) return;
-  dragged = row.dataset.drag;
-  event.dataTransfer.setData('text/plain', dragged); // с пустыми данными Chromium перетаскивание не начинает
-  event.dataTransfer.effectAllowed = 'move';
-});
-document.addEventListener('dragover', event => {
-  const row = dragged && dropRow(event);
-  clearDrop();
-  if (!row) return;
-  event.preventDefault();
-  row.classList.add('over');
-});
-document.addEventListener('drop', event => {
-  const row = dragged && dropRow(event);
-  if (!row) return;
-  event.preventDefault();
-  moveLine(dragged, row.dataset.drop);
-  dragged = null;
-});
-document.addEventListener('dragend', () => {
-  dragged = null;
-  clearDrop();
-});
-
 // --- клавиши и запуск -----------------------------------------------------------------------------------------------
 
-const KEYS = {KeyZ: undo, KeyY: redo, KeyS: BUTTONS.save, KeyO: BUTTONS.open, KeyN: BUTTONS.new};
+const KEYS = {KeyZ: undo, KeyY: redo, KeyS: ACTIONS.save, KeyO: ACTIONS.open, KeyN: ACTIONS.new};
 document.addEventListener('keydown', event => {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || $('#dialog').open) return;
   const action = event.code === 'KeyZ' && event.shiftKey ? redo : KEYS[event.code];

@@ -1,7 +1,8 @@
 // Страницы: что инженер вводит и что получает.
 import {selectedBoard} from './actions.js';
 import {h, options} from './dom.js';
-import {below, boardOf, errors, feeders, lineOf, pathTo, root, state} from './state.js';
+import {routeText} from './editor.js';
+import {below, boardOf, errors, feeders, lengthOf, lineOf, pathTo, root, state} from './state.js';
 import {KINDS, MODES, num, PHASES, typed} from './words.js';
 
 const input = (path, value, props = {}) =>
@@ -55,14 +56,30 @@ function tree() {
         h('button', {class: !state.consumers && 'on', data: {consumers: ''}}, 'Только щиты'),
       ),
       h('button', {class: 'btn sm', data: {act: 'fold'}}, state.folded.size ? 'Развернуть всё' : 'Свернуть всё'),
+      h('button', {class: 'btn sm', data: {act: 'autoSelect'}}, 'Подобрать кабели и автоматы…'),
+      h('button', {class: 'btn sm', data: {act: 'floors'}}, 'Этажные щиты…'),
       h('button', {class: 'btn sm pri', data: {act: 'addBoard'}}, `Добавить щит в ${boardOf(selectedBoard()).name}`),
     ),
     table(
-      [['Щит или потребитель'], ['Аппарат'], ['Кабель'], ['L, м', 1], ['Рр, кВт', 1], ['Iр, А', 1], ['ΔU от ВРУ, %', 1], ['Iк1, А', 1]],
+      [
+        ['Щит или потребитель'],
+        ['Аппарат'],
+        ['Кабель'],
+        ['L, м', 1],
+        ['Рр, кВт', 1],
+        ['Iр, А', 1],
+        ['ΔU от ВРУ, %', 1],
+        ['Iк1, А', 1],
+        [''],
+      ],
       treeRows(root(), null, 0),
       {class: 'tr'},
     ),
-    h('p', {class: 'note'}, 'Перетащите строку на другой щит, чтобы сменить питание: щит переезжает со всем, что под ним.'),
+    h(
+      'p',
+      {class: 'note'},
+      'Перетащите щит на другой щит или на секцию — в таблице, в списке слева или прямо на схеме. Правая кнопка мыши — меню, двойной щелчок — вход в щит.',
+    ),
   ];
 }
 
@@ -70,18 +87,22 @@ const guides = depth => Array.from({length: depth}, () => h('i', {class: 'gd'}))
 
 function cells(line) {
   const r = line && state.result?.lines[line.id];
-  if (!r) return Array.from({length: 7}, () => h('td', {}, ''));
+  if (!r) return Array.from({length: 8}, () => h('td', {}, ''));
   const right = value => h('td', {class: 'n'}, value);
   return [
-    h('td', {}, r.device),
-    h('td', {}, r.cable),
-    right(num(line.length_m, 1)),
+    h('td', {class: line.device_a && 'man'}, r.device),
+    h('td', {class: (line.cable_mm2 || line.brand) && 'man'}, r.cable),
+    right(num(lengthOf(line), 1)),
     right(num(r.p)),
     right(num(r.current, 1)),
     right(num(r.drop)),
     right(num(r.ik1, 0)),
+    more(line.id),
   ];
 }
+
+const more = id =>
+  h('td', {}, h('button', {class: 'ic', data: {more: id}, title: 'Меню, то же по правой кнопке', 'aria-label': 'Меню'}, '⋯'));
 
 function treeRows(board, feeder, depth) {
   const folded = state.folded.has(board.id);
@@ -92,7 +113,7 @@ function treeRows(board, feeder, depth) {
     {
       class: `bd ${(state.line ?? '') === id ? 'sel' : ''}`,
       draggable: Boolean(feeder),
-      data: {pick: id, drop: board.id, ...(feeder && {drag: id})},
+      data: {pick: id, drop: board.id, menu: id, ...(feeder && {drag: id})},
     },
     h(
       'td',
@@ -114,7 +135,7 @@ function treeRows(board, feeder, depth) {
     feeder ? cells(feeder) : inputCells(),
   );
   if (folded) return [row];
-  const children = board.lines.flatMap(line => {
+  const rows = line => {
     if (line.board_id) return treeRows(boardOf(line.board_id), line, depth + 1);
     if (!state.consumers) return [];
     const name = h(
@@ -122,9 +143,27 @@ function treeRows(board, feeder, depth) {
       {},
       h('div', {class: 'el'}, guides(depth + 1), h('span', {class: 'tg'}), line.name, line.load.reserve ? '\u00a0(резерв)' : ''),
     );
-    return [h('tr', {class: state.line === line.id && 'sel', draggable: true, data: {pick: line.id, drag: line.id}}, name, cells(line))];
-  });
-  return [row, ...children];
+    return [
+      h(
+        'tr',
+        {class: state.line === line.id && 'sel', draggable: true, data: {pick: line.id, drag: line.id, menu: line.id}},
+        name,
+        cells(line),
+      ),
+    ];
+  };
+  if (board !== root() || new Set(board.lines.map(l => l.section)).size < 2) return [row, ...board.lines.flatMap(rows)];
+  return [
+    row,
+    ...[1, 2].flatMap(n => [
+      h(
+        'tr',
+        {class: 'secrow', data: {drop: board.id, section: n}},
+        h('td', {colSpan: 9}, h('div', {class: 'el'}, guides(1), h('span', {class: 'tg'}), `Секция ${n}`)),
+      ),
+      ...board.lines.filter(l => l.section === n).flatMap(rows),
+    ]),
+  ];
 }
 
 function inputCells() {
@@ -139,6 +178,7 @@ function inputCells() {
     right(num(r.worst.current, 1)),
     right('0'),
     right(num(r.ik1_ka * 1000, 0)),
+    more(''),
   ];
 }
 
@@ -149,6 +189,7 @@ function board() {
   const feeder = feeders().get(b.id);
   const r = state.result?.boards[b.id];
   const chain = pathTo(b);
+  const inFloor = b.floors.length > 0;
   return [
     h(
       'div',
@@ -159,13 +200,15 @@ function board() {
         chain.map((x, i) => [i ? ' › ' : '', x === b ? x.name : h('button', {class: 'lnk', data: {board: x.id}}, x.name)]),
       ),
       h('input', {class: 'name', value: b.name, data: {key: `name-${b.id}`, rename: b.id}, 'aria-label': 'Имя щита'}),
-      h('p', {}, feeder ? `Питание от ${feeder.board.name}, ${num(feeder.line.length_m, 1)} м` : 'Вводно-распределительное устройство'),
+      h('p', {}, feeder ? `Питание от ${feeder.board.name}, ${num(lengthOf(feeder.line), 1)} м` : 'Вводно-распределительное устройство'),
       h(
         'div',
         {class: 'r'},
-        h('button', {class: 'btn sm pri', data: {act: 'addLine'}}, 'Добавить линию'),
-        h('button', {class: 'btn sm', data: {act: 'addBoard'}}, 'Добавить щит'),
-        h('button', {class: 'btn sm', data: {act: 'balance'}, disabled: r?.phase !== 'ABC'}, 'Разложить по фазам'),
+        h('button', {class: 'btn sm pri', data: {act: 'addLine'}}, inFloor ? 'Добавить квартиру' : 'Добавить линию'),
+        !inFloor && h('button', {class: 'btn sm', data: {act: 'addBoard'}}, 'Добавить щит'),
+        !inFloor && h('button', {class: 'btn sm', data: {act: 'floors'}}, 'Этажные щиты…'),
+        h('button', {class: 'btn sm', data: {act: 'autoSelect'}}, 'Подобрать кабели и автоматы…'),
+        !inFloor && h('button', {class: 'btn sm', data: {act: 'balance'}, disabled: r?.phase !== 'ABC'}, 'Разложить по фазам'),
         feeder && h('button', {class: 'btn sm', data: {act: 'removeBoard'}}, 'Удалить щит'),
       ),
     ),
@@ -179,6 +222,7 @@ function board() {
         ['Р одного, кВт', 1],
         ['Фаза'],
         ['L, м', 1],
+        ['Прокладка'],
         ['Iр, А', 1],
         ['Аппарат'],
         ['Кабель'],
@@ -186,10 +230,58 @@ function board() {
         ['Iк1, А', 1],
         [''],
       ],
-      b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 13}, 'Линий пока нет.')),
+      b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 14}, 'Линий пока нет.')),
       {},
     ),
+    inFloor && floorTable(b),
   ];
+}
+
+/** Одинаковые щиты стояка: имя, высота от нижнего щита и номера квартир. */
+function floorTable(b) {
+  const cell = (i, name, value, title, kind = 'number') => {
+    const path = `@${b.id}/floors.${i}.${name}`;
+    return h('input', {
+      class: kind === 'text' ? 'inp nm' : 'inp n',
+      value: typed(value),
+      data: {key: path, path, kind},
+      'aria-label': title,
+    });
+  };
+  return h(
+    'div',
+    {class: 'card'},
+    h('h2', {}, `Этажные щиты стояка: ${b.floors.length}`),
+    h(
+      'table',
+      {},
+      h(
+        'thead',
+        {},
+        h(
+          'tr',
+          {},
+          h('th', {}, 'Щит'),
+          ['Этаж', 'От нижнего щита, м', 'Первая квартира', 'Последняя'].map(t => h('th', {class: 'n'}, t)),
+        ),
+      ),
+      h(
+        'tbody',
+        {},
+        b.floors.map((f, i) =>
+          h(
+            'tr',
+            {},
+            h('td', {}, cell(i, 'name', f.name, 'Обозначение щита', 'text')),
+            h('td', {class: 'n'}, f.number),
+            h('td', {class: 'n'}, cell(i, 'offset_m', f.offset_m, 'От нижнего щита, м')),
+            h('td', {class: 'n'}, cell(i, 'first_flat', f.first_flat, 'Номер первой квартиры')),
+            h('td', {class: 'n'}, b.lines.length ? f.first_flat + b.lines.length - 1 : '—'),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 function summary(b, r) {
@@ -219,11 +311,13 @@ function lineRow(line, index, boardResult) {
   const r = state.result?.lines[line.id];
   const l = line.load;
   const at = field => `${line.id}/${field}`;
+  const inFloor = boardOf(state.board).floors.length > 0;
+  const edit = (field, text, title) => h('button', {class: 'cellb', data: {edit: field, line: line.id}, title}, text || '—');
   const bad = r?.conditions.some(c => !c.ok);
   const fixed = boardResult && boardResult.phase !== 'ABC';
   return h(
     'tr',
-    {class: state.line === line.id && 'sel', data: {pick: line.id}},
+    {class: state.line === line.id && 'sel', data: {pick: line.id, menu: line.id}},
     h('td', {class: 'n'}, index + 1),
     h(
       'td',
@@ -233,19 +327,23 @@ function lineRow(line, index, boardResult) {
     h(
       'td',
       {},
-      l
-        ? h(
-            'select',
-            {class: 'inp kd', data: {key: at('kind'), setKind: line.id}, 'aria-label': 'Вид нагрузки'},
-            options(Object.entries(KINDS), l.kind),
-          )
-        : h('button', {class: 'lnk', data: {board: line.board_id}}, 'Щит, открыть'),
+      inFloor
+        ? 'Квартира'
+        : l
+          ? h(
+              'select',
+              {class: 'inp kd', data: {key: at('kind'), setKind: line.id}, 'aria-label': 'Вид нагрузки'},
+              options(Object.entries(KINDS), l.kind),
+            )
+          : h('button', {class: 'lnk', data: {board: line.board_id}}, 'Щит, открыть'),
     ),
-    h('td', {class: 'n'}, l && input(at('load.qty'), l.qty, {class: 'inp n', 'aria-label': 'Количество'})),
+    h('td', {class: 'n'}, l && (inFloor ? 1 : input(at('load.qty'), l.qty, {class: 'inp n', 'aria-label': 'Количество'}))),
     h(
       'td',
-      {class: 'n'},
-      l && l.kind !== 'flats' ? input(at('load.unit_kw'), l.unit_kw, {class: 'inp n', 'aria-label': 'Мощность одного, кВт'}) : num(r?.p),
+      {class: `n ${line.fixed ? 'man' : ''}`},
+      l && l.kind !== 'flats' && !line.fixed
+        ? input(at('load.unit_kw'), l.unit_kw, {class: 'inp n', 'aria-label': 'Мощность одного, кВт'})
+        : edit('load', num(r?.p), line.fixed ? `Задана инженером: ${line.fixed.reason}` : 'Расчётная нагрузка'),
     ),
     h(
       'td',
@@ -258,19 +356,25 @@ function lineRow(line, index, boardResult) {
             options(PHASES, line.phase),
           ),
     ),
-    h('td', {class: 'n'}, input(at('length_m'), line.length_m, {class: 'inp n', 'aria-label': 'Длина, м'})),
+    h(
+      'td',
+      {class: 'n'},
+      line.route.length === 1
+        ? input(at('route.0.length_m'), line.route[0].length_m, {class: 'inp n', 'aria-label': 'Длина, м'})
+        : edit('route', num(lengthOf(line), 1), 'Длина по участкам'),
+    ),
+    h('td', {}, edit('route', routeText(line), 'Способ прокладки')),
     h('td', {class: 'n'}, num(r?.current, 1)),
-    h('td', {class: r?.manual && 'man'}, r ? `${r.device}${r.extras ? `, ${r.extras}` : ''}` : ''),
-    h('td', {class: bad ? 'bad' : r?.manual && 'man'}, r?.cable ?? ''),
+    h('td', {class: line.device_a && 'man'}, r && edit('device', `${r.device}${r.extras ? `, ${r.extras}` : ''}`, 'Выбрать автомат')),
+    h('td', {class: bad ? 'bad' : (line.cable_mm2 || line.brand) && 'man'}, r && edit('cable', r.cable, 'Выбрать кабель')),
     h('td', {class: 'n'}, num(r?.drop)),
     h('td', {class: 'n'}, num(r?.ik1, 0)),
     h(
       'td',
       {},
-      l && [
-        h('button', {class: 'ic', data: {copy: line.id}, title: 'Повторить линию', 'aria-label': 'Повторить линию'}, '⧉'),
-        h('button', {class: 'ic', data: {remove: line.id}, title: 'Удалить линию', 'aria-label': 'Удалить линию'}, '✕'),
-      ],
+      l && h('button', {class: 'ic', data: {copy: line.id}, title: 'Повторить линию', 'aria-label': 'Повторить линию'}, '⧉'),
+      l && h('button', {class: 'ic', data: {remove: line.id}, title: 'Удалить линию', 'aria-label': 'Удалить линию'}, '✕'),
+      h('button', {class: 'ic', data: {more: line.id}, title: 'Меню, то же по правой кнопке', 'aria-label': 'Меню'}, '⋯'),
     ),
   );
 }

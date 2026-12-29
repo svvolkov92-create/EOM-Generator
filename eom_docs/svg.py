@@ -16,7 +16,7 @@ def render(sheet: Sheet) -> str:
     width, height = sheet.size
     body = "".join(_item(item, 0, 0, height) for item in sheet.items)
     hits = "".join(
-        f'<rect class="hit" data-kind="{h.kind}" data-id={quoteattr(h.element_id)} x="{h.x:.2f}" y="{height - h.y - h.height:.2f}" '
+        f'<rect class="hit" data-kind="{h.kind}" data-id={quoteattr(h.element_id)} data-field="{h.field}" x="{h.x:.2f}" y="{height - h.y - h.height:.2f}" '
         f'width="{h.width:.2f}" height="{h.height:.2f}" fill="transparent"/>'
         for h in sheet.hits
     )

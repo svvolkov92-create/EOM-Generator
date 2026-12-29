@@ -1,5 +1,5 @@
 {
- "schema_version": 1,
+ "schema_version": 2,
  "info": {
   "name": "Многоквартирный жилой дом (пример)",
   "code": "00-00-ЭОМ",
@@ -32,6 +32,28 @@
   "step": 1.25,
   "cable_spare": 10.0,
   "spare_slots": 20.0,
+  "cables": {
+   "feeder": [
+    "ВВГнг(А)-LS",
+    "АВВГнг(А)-LS"
+   ],
+   "final": [
+    "ВВГнг(А)-LS"
+   ],
+   "fire": [
+    "ВВГнг(А)-FRLS"
+   ]
+  },
+  "breakers": [
+   "ВА47-29",
+   "ВА47-60М",
+   "ВА47-100",
+   "ВА88-32",
+   "ВА88-35",
+   "ВА88-37",
+   "ВА88-40",
+   "ВА88-43"
+  ],
   "arc_protection": true
  },
  "boards": [
@@ -40,59 +62,79 @@
    "name": "ВРУ",
    "lines": [
     {
-     "id": "l1",
-     "name": "Стояк 1, квартиры 2–5 этажей",
-     "load": {
-      "kind": "flats",
-      "qty": 16,
-      "unit_kw": 0.0,
-      "on_shaft": false,
-      "efficiency": 1.0,
-      "start_ratio": 7.0,
-      "demand_reason": "",
-      "coincidence": 1.0,
-      "stove": "electric",
-      "reserve": false,
-      "fire_safety": false,
-      "off_in_fire": false
-     },
+     "id": "riser1",
+     "name": "Питающая линия квартир, стояк 1, этажи 2–5",
+     "board_id": "floor1",
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 45.0,
-     "moment_length_m": 36.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 39.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "al",
+     "brand": "АВВГнг(А)-LS",
      "override_reason": ""
     },
     {
-     "id": "l2",
-     "name": "Стояк 2, квартиры 6–9 этажей",
-     "load": {
-      "kind": "flats",
-      "qty": 16,
-      "unit_kw": 0.0,
-      "on_shaft": false,
-      "efficiency": 1.0,
-      "start_ratio": 7.0,
-      "demand_reason": "",
-      "coincidence": 1.0,
-      "stove": "electric",
-      "reserve": false,
-      "fire_safety": false,
-      "off_in_fire": false
-     },
+     "id": "riser2",
+     "name": "Питающая линия квартир, стояк 2, этажи 6–9",
+     "board_id": "floor2",
+     "phase": "ABC",
+     "section": 2,
+     "reserved": false,
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 51.0,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "brand": "АВВГнг(А)-LS",
+     "override_reason": ""
+    },
+    {
+     "id": "riser3",
+     "name": "Питающая линия квартир, стояк 3, этажи 2–5",
+     "board_id": "floor3",
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 60.0,
-     "moment_length_m": 52.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 39.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "al",
+     "brand": "АВВГнг(А)-LS",
+     "override_reason": ""
+    },
+    {
+     "id": "riser4",
+     "name": "Питающая линия квартир, стояк 4, этажи 6–9",
+     "board_id": "floor4",
+     "phase": "ABC",
+     "section": 2,
+     "reserved": false,
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 51.0,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "brand": "АВВГнг(А)-LS",
      "override_reason": ""
     },
     {
@@ -102,11 +144,15 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 25.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 25.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
@@ -116,67 +162,15 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 30.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 30.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
-     "override_reason": ""
-    },
-    {
-     "id": "l3",
-     "name": "Стояк 3, квартиры 2–5 этажей",
-     "load": {
-      "kind": "flats",
-      "qty": 16,
-      "unit_kw": 0.0,
-      "on_shaft": false,
-      "efficiency": 1.0,
-      "start_ratio": 7.0,
-      "demand_reason": "",
-      "coincidence": 1.0,
-      "stove": "electric",
-      "reserve": false,
-      "fire_safety": false,
-      "off_in_fire": false
-     },
-     "phase": "ABC",
-     "section": 2,
-     "reserved": false,
-     "length_m": 55.0,
-     "moment_length_m": 46.0,
-     "laying": "E",
-     "ambient_c": 25,
-     "grouped": 1,
-     "metal": "al",
-     "override_reason": ""
-    },
-    {
-     "id": "l4",
-     "name": "Стояк 4, квартиры 6–9 этажей",
-     "load": {
-      "kind": "flats",
-      "qty": 16,
-      "unit_kw": 0.0,
-      "on_shaft": false,
-      "efficiency": 1.0,
-      "start_ratio": 7.0,
-      "demand_reason": "",
-      "coincidence": 1.0,
-      "stove": "electric",
-      "reserve": false,
-      "fire_safety": false,
-      "off_in_fire": false
-     },
-     "phase": "ABC",
-     "section": 2,
-     "reserved": false,
-     "length_m": 70.0,
-     "moment_length_m": 62.0,
-     "laying": "E",
-     "ambient_c": 25,
-     "grouped": 1,
-     "metal": "al",
      "override_reason": ""
     },
     {
@@ -186,11 +180,15 @@
      "phase": "ABC",
      "section": 2,
      "reserved": false,
-     "length_m": 40.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 40.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
@@ -200,21 +198,26 @@
      "phase": "ABC",
      "section": 2,
      "reserved": true,
-     "length_m": 6.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 6.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "odn",
    "name": "ЩС-ОДН",
    "lines": [
     {
-     "id": "l5",
+     "id": "l1",
      "name": "Освещение лестничных клеток",
      "load": {
       "kind": "light",
@@ -233,15 +236,19 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 60.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 60.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l6",
+     "id": "l2",
      "name": "Освещение коридоров 2–5 этажей",
      "load": {
       "kind": "light",
@@ -260,15 +267,25 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 50.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 10.0,
+       "note": ""
+      },
+      {
+       "way": "pvc",
+       "length_m": 40.0,
+       "diameter_mm": 25,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l7",
+     "id": "l3",
      "name": "Освещение коридоров 6–9 этажей",
      "load": {
       "kind": "light",
@@ -287,15 +304,25 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 65.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 25.0,
+       "note": ""
+      },
+      {
+       "way": "pvc",
+       "length_m": 40.0,
+       "diameter_mm": 25,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l8",
+     "id": "l4",
      "name": "Освещение технических помещений",
      "load": {
       "kind": "light",
@@ -314,15 +341,19 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 45.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 45.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l9",
+     "id": "l5",
      "name": "Наружное освещение входов",
      "load": {
       "kind": "light",
@@ -341,15 +372,19 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 70.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 70.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l10",
+     "id": "l6",
      "name": "Розетки мест общего пользования",
      "load": {
       "kind": "socket",
@@ -368,15 +403,19 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 40.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 40.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l11",
+     "id": "l7",
      "name": "Уборочные машины",
      "load": {
       "kind": "cleaning",
@@ -395,15 +434,19 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 45.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 45.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l12",
+     "id": "l8",
      "name": "Домофоны и СКУД",
      "load": {
       "kind": "other",
@@ -423,11 +466,15 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 50.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 50.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
@@ -437,21 +484,26 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 60.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 60.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "vent",
    "name": "ЩВ",
    "lines": [
     {
-     "id": "l13",
+     "id": "l9",
      "name": "Вытяжной вентилятор В1",
      "load": {
       "kind": "motor",
@@ -470,15 +522,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 18.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 18.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l14",
+     "id": "l10",
      "name": "Вытяжной вентилятор В2",
      "load": {
       "kind": "motor",
@@ -497,15 +553,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 22.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 22.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l15",
+     "id": "l11",
      "name": "Обогрев водосточных воронок",
      "load": {
       "kind": "heat",
@@ -524,21 +584,26 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 35.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 35.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "itp",
    "name": "ЩС-ИТП",
    "lines": [
     {
-     "id": "l16",
+     "id": "l12",
      "name": "Насос отопления, рабочий",
      "load": {
       "kind": "motor",
@@ -557,15 +622,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 12.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 12.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l17",
+     "id": "l13",
      "name": "Насос отопления, резервный",
      "load": {
       "kind": "motor",
@@ -584,15 +653,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 12.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 12.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l18",
+     "id": "l14",
      "name": "Насос ГВС циркуляционный",
      "load": {
       "kind": "motor",
@@ -611,15 +684,19 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 14.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 14.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l19",
+     "id": "l15",
      "name": "Насос подпитки",
      "load": {
       "kind": "motor",
@@ -638,11 +715,15 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 10.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 10.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
@@ -652,21 +733,26 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 5.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 5.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "auto",
    "name": "ЩА-ИТП",
    "lines": [
     {
-     "id": "l20",
+     "id": "l16",
      "name": "Контроллер и датчики",
      "load": {
       "kind": "other",
@@ -686,15 +772,19 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 4.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 4.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l21",
+     "id": "l17",
      "name": "Электроприводы клапанов",
      "load": {
       "kind": "motor",
@@ -713,14 +803,19 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 12.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 12.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "shop",
@@ -733,15 +828,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 12.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 12.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l22",
+     "id": "l18",
      "name": "Торговое оборудование",
      "load": {
       "kind": "other",
@@ -760,15 +859,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 20.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 20.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l23",
+     "id": "l19",
      "name": "Кондиционер",
      "load": {
       "kind": "motor",
@@ -787,15 +890,19 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 25.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 25.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l24",
+     "id": "l20",
      "name": "Тепловая завеса",
      "load": {
       "kind": "heat",
@@ -814,15 +921,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 22.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 22.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l25",
+     "id": "l21",
      "name": "Розетки кассовой зоны",
      "load": {
       "kind": "socket",
@@ -841,21 +952,26 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 24.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 24.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "light",
    "name": "ЩО",
    "lines": [
     {
-     "id": "l26",
+     "id": "l22",
      "name": "Освещение торгового зала, ряд 1",
      "load": {
       "kind": "light",
@@ -874,15 +990,19 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 30.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 30.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l27",
+     "id": "l23",
      "name": "Освещение торгового зала, ряд 2",
      "load": {
       "kind": "light",
@@ -901,15 +1021,19 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 34.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 34.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l28",
+     "id": "l24",
      "name": "Освещение подсобных помещений",
      "load": {
       "kind": "light",
@@ -928,15 +1052,19 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 28.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 28.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l29",
+     "id": "l25",
      "name": "Освещение витрин",
      "load": {
       "kind": "light",
@@ -955,21 +1083,26 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 26.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 26.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     }
-   ]
+   ],
+   "floors": []
   },
   {
    "id": "pespz",
    "name": "ПЭСПЗ",
    "lines": [
     {
-     "id": "l30",
+     "id": "l26",
      "name": "Лифт",
      "load": {
       "kind": "lift",
@@ -988,15 +1121,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 45.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 45.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l31",
+     "id": "l27",
      "name": "Аварийное освещение лестниц",
      "load": {
       "kind": "emergency",
@@ -1015,15 +1152,19 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 60.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 60.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l32",
+     "id": "l28",
      "name": "Аварийное освещение коридоров",
      "load": {
       "kind": "emergency",
@@ -1042,15 +1183,19 @@
      "phase": "B",
      "section": 1,
      "reserved": false,
-     "length_m": 65.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 65.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l33",
+     "id": "l29",
      "name": "Указатели «Выход»",
      "load": {
       "kind": "emergency",
@@ -1069,15 +1214,19 @@
      "phase": "C",
      "section": 1,
      "reserved": false,
-     "length_m": 60.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 60.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l34",
+     "id": "l30",
      "name": "Пожарная сигнализация",
      "load": {
       "kind": "other",
@@ -1097,15 +1246,19 @@
      "phase": "A",
      "section": 1,
      "reserved": false,
-     "length_m": 15.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 15.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l35",
+     "id": "l31",
      "name": "Дымоудаление ВД1",
      "load": {
       "kind": "fire",
@@ -1124,15 +1277,19 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 55.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 55.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
     },
     {
-     "id": "l36",
+     "id": "l32",
      "name": "Подпор воздуха ПД1",
      "load": {
       "kind": "fire",
@@ -1151,12 +1308,673 @@
      "phase": "ABC",
      "section": 1,
      "reserved": false,
-     "length_m": 60.0,
-     "laying": "E",
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 60.0,
+       "note": ""
+      }
+     ],
      "ambient_c": 25,
      "grouped": 1,
-     "metal": "cu",
      "override_reason": ""
+    }
+   ],
+   "floors": []
+  },
+  {
+   "id": "floor1",
+   "name": "Стояк 1, этажи 2–5",
+   "lines": [
+    {
+     "id": "kv1",
+     "name": "Квартира 1",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv2",
+     "name": "Квартира 2",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "B",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv3",
+     "name": "Квартира 3",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "C",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv4",
+     "name": "Квартира 4",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    }
+   ],
+   "floors": [
+    {
+     "number": 2,
+     "name": "ЩЭ2.1",
+     "offset_m": 0.0,
+     "first_flat": 1
+    },
+    {
+     "number": 3,
+     "name": "ЩЭ3.1",
+     "offset_m": 3.0,
+     "first_flat": 9
+    },
+    {
+     "number": 4,
+     "name": "ЩЭ4.1",
+     "offset_m": 6.0,
+     "first_flat": 17
+    },
+    {
+     "number": 5,
+     "name": "ЩЭ5.1",
+     "offset_m": 9.0,
+     "first_flat": 25
+    }
+   ]
+  },
+  {
+   "id": "floor2",
+   "name": "Стояк 2, этажи 6–9",
+   "lines": [
+    {
+     "id": "kv5",
+     "name": "Квартира 1",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv6",
+     "name": "Квартира 2",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "B",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv7",
+     "name": "Квартира 3",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "C",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv8",
+     "name": "Квартира 4",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    }
+   ],
+   "floors": [
+    {
+     "number": 6,
+     "name": "ЩЭ6.1",
+     "offset_m": 0.0,
+     "first_flat": 33
+    },
+    {
+     "number": 7,
+     "name": "ЩЭ7.1",
+     "offset_m": 3.0,
+     "first_flat": 41
+    },
+    {
+     "number": 8,
+     "name": "ЩЭ8.1",
+     "offset_m": 6.0,
+     "first_flat": 49
+    },
+    {
+     "number": 9,
+     "name": "ЩЭ9.1",
+     "offset_m": 9.0,
+     "first_flat": 57
+    }
+   ]
+  },
+  {
+   "id": "floor3",
+   "name": "Стояк 3, этажи 2–5",
+   "lines": [
+    {
+     "id": "kv9",
+     "name": "Квартира 1",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv10",
+     "name": "Квартира 2",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "B",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv11",
+     "name": "Квартира 3",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "C",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv12",
+     "name": "Квартира 4",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    }
+   ],
+   "floors": [
+    {
+     "number": 2,
+     "name": "ЩЭ2.2",
+     "offset_m": 0.0,
+     "first_flat": 5
+    },
+    {
+     "number": 3,
+     "name": "ЩЭ3.2",
+     "offset_m": 3.0,
+     "first_flat": 13
+    },
+    {
+     "number": 4,
+     "name": "ЩЭ4.2",
+     "offset_m": 6.0,
+     "first_flat": 21
+    },
+    {
+     "number": 5,
+     "name": "ЩЭ5.2",
+     "offset_m": 9.0,
+     "first_flat": 29
+    }
+   ]
+  },
+  {
+   "id": "floor4",
+   "name": "Стояк 4, этажи 6–9",
+   "lines": [
+    {
+     "id": "kv13",
+     "name": "Квартира 1",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv14",
+     "name": "Квартира 2",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "B",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv15",
+     "name": "Квартира 3",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "C",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    },
+    {
+     "id": "kv16",
+     "name": "Квартира 4",
+     "load": {
+      "kind": "flats",
+      "qty": 1,
+      "unit_kw": 0.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 32,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "grouped": 1,
+     "arc": true,
+     "override_reason": ""
+    }
+   ],
+   "floors": [
+    {
+     "number": 6,
+     "name": "ЩЭ6.2",
+     "offset_m": 0.0,
+     "first_flat": 37
+    },
+    {
+     "number": 7,
+     "name": "ЩЭ7.2",
+     "offset_m": 3.0,
+     "first_flat": 45
+    },
+    {
+     "number": 8,
+     "name": "ЩЭ8.2",
+     "offset_m": 6.0,
+     "first_flat": 53
+    },
+    {
+     "number": 9,
+     "name": "ЩЭ9.2",
+     "offset_m": 9.0,
+     "first_flat": 61
     }
    ]
   }

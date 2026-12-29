@@ -12,8 +12,12 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from .tables import table
+
 MAX_BOARDS = 500
 MAX_LINES = 200
+MAX_SEGMENTS = 8
+MAX_FLOORS = 60
 
 
 def _plain_text(value: str) -> str:
@@ -72,7 +76,6 @@ class Mode(StrEnum):
 Stove = Literal["electric", "gas", "lpg", "cottage"]
 Metal = Literal["cu", "al"]
 SECTIONS = (1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240)
-Laying = Literal["E", "C", "B2", "A2", "D1"]
 
 
 class Load(Strict):
@@ -106,6 +109,58 @@ class Load(Strict):
         return self.fire_safety or self.kind in (Kind.FIRE, Kind.EMERGENCY)
 
 
+class Way(StrEnum):
+    """Способ прокладки участка. Расчётный метод и название — в таблице ways."""
+
+    TRAY = "tray"
+    BOX = "box"
+    PVC = "pvc"
+    PND = "pnd"
+    PA = "pa"
+    STEEL = "steel"
+    HOSE = "hose"
+    WALL = "wall"
+    PLASTER = "plaster"
+    INSULATED = "insulated"
+    GROUND = "ground"
+
+
+class Segment(Strict):
+    """Участок трассы: 10 м по лотку, 50 м в трубе."""
+
+    way: Way = Way.TRAY
+    length_m: float = Field(0, ge=0, le=5000)
+    diameter_mm: int | None = Field(None, ge=10, le=250)
+    note: Text = ""
+
+    @property
+    def title(self) -> str:
+        data = table("cables_50571")["ways"][self.way.value]
+        size = f" Ø{self.diameter_mm}" if data["pipe"] and self.diameter_mm else ""
+        return f"{data['title']}{size}" + (f", {self.note}" if self.note else "")
+
+    @property
+    def method(self) -> str:
+        return str(table("cables_50571")["ways"][self.way.value]["method"])
+
+
+class FixedLoad(Strict):
+    """Расчётная нагрузка линии, заданная инженером вместо посчитанной."""
+
+    p_kw: float = Field(gt=0, le=5000)
+    cos: float = Field(0.9, gt=0, le=1)
+    reason: Name
+
+
+def _known_brand(name: str) -> str:
+    if name not in {b["name"] for b in table("cables_22483")["brands"]}:
+        raise ValueError("такой марки кабеля нет в каталоге")
+    return name
+
+
+Brand = Annotated[str, AfterValidator(_known_brand)]
+
+
 class Line(Strict):
     id: Id
     name: Name
@@ -114,12 +169,13 @@ class Line(Strict):
     phase: Phase = Phase.ABC
     section: Literal[1, 2] = Field(1, description="Секция шин щита")
     reserved: bool = Field(False, description="Второе питание через АВР")
-    length_m: float = Field(0, ge=0, le=5000)
+    route: list[Segment] = Field(default_factory=lambda: [Segment()], min_length=1, max_length=MAX_SEGMENTS)
     moment_length_m: float | None = Field(None, ge=0, le=5000, description="Приведённая длина для ΔU")
-    laying: Laying = "E"
     ambient_c: int = Field(25, ge=10, le=60)
     grouped: int = Field(1, ge=1, le=20, description="Число цепей, проложенных вместе")
-    metal: Metal = "cu"
+    brand: Brand | None = Field(None, description="Марка, заданная инженером")
+    fixed: FixedLoad | None = None
+    arc: bool | None = Field(None, description="УЗДП: пусто — по правилам проекта")
     device_a: int | None = Field(None, ge=1, le=1600, description="Номинал, заданный инженером")
     cable_mm2: Section | None = None
     override_reason: Text = ""
@@ -134,11 +190,38 @@ class Line(Strict):
             raise ValueError("приведённая длина больше полной")
         return self
 
+    @property
+    def length_m(self) -> float:
+        return sum(s.length_m for s in self.route)
+
+
+class Floor(Strict):
+    """Один из одинаковых этажных щитов на стояке."""
+
+    number: int = Field(ge=-5, le=200)
+    name: Name
+    offset_m: float = Field(ge=0, le=1000, description="Расстояние по стояку от нижнего щита")
+    first_flat: int = Field(1, ge=1, le=100000)
+
 
 class Board(Strict):
     id: Id
     name: Name
     lines: list[Line] = Field(default_factory=list, max_length=MAX_LINES)
+    floors: list[Floor] = Field(default_factory=list, max_length=MAX_FLOORS, description="Этажные щиты одного стояка; линии — типовой этаж")
+
+    @model_validator(mode="after")
+    def _check(self) -> Board:
+        if not self.floors:
+            return self
+        if any(x.load is None or x.load.kind is not Kind.FLATS or x.load.qty != 1 for x in self.lines):
+            raise ValueError("в этажном щите могут быть только линии к отдельным квартирам")
+        if any(x.fixed for x in self.lines):
+            raise ValueError("в этажном щите нагрузка квартир не задаётся: задайте её для стояка")
+        offsets = [f.offset_m for f in self.floors]
+        if offsets != sorted(offsets):
+            raise ValueError("этажи стояка должны идти снизу вверх")
+        return self
 
 
 class Transformer(Strict):
@@ -174,6 +257,34 @@ class KnownFault(Strict):
         return self
 
 
+class CableChoice(Strict):
+    """Марки, которые программа рассматривает при подборе; порядок — приоритет."""
+
+    feeder: list[Brand] = Field(default_factory=lambda: ["ВВГнг(А)-LS"], min_length=1, max_length=10)
+    final: list[Brand] = Field(default_factory=lambda: ["ВВГнг(А)-LS"], min_length=1, max_length=10)
+    fire: list[Brand] = Field(default_factory=lambda: ["ВВГнг(А)-FRLS"], min_length=1, max_length=10)
+
+    @model_validator(mode="after")
+    def _check(self) -> CableChoice:
+        resistant = {b["name"] for b in table("cables_22483")["brands"] if b["fire"]}
+        if set(self.fire) - resistant:
+            raise ValueError("для линий СПЗ годятся только огнестойкие марки")
+        return self
+
+
+def _known_series(name: str) -> str:
+    if name not in {b["series"] for b in table("devices")["breakers"]}:
+        raise ValueError("такой серии автоматов нет в каталоге")
+    return name
+
+
+def _all_series() -> list[str]:
+    return [b["series"] for b in table("devices")["breakers"]]
+
+
+Series = Annotated[str, AfterValidator(_known_series)]
+
+
 class Settings(Strict):
     u_line: float = Field(380, ge=100, le=1000)
     u_phase: float = Field(220, ge=50, le=600)
@@ -189,6 +300,8 @@ class Settings(Strict):
     step: float = Field(1.25, ge=1, le=3, description="Наименьшее отношение номиналов соседних ступеней")
     cable_spare: float = Field(10, ge=0, le=100, description="Запас кабеля, %")
     spare_slots: float = Field(20, ge=0, le=100, description="Резервные места в щитах, %")
+    cables: CableChoice = Field(default_factory=CableChoice)
+    breakers: list[Series] = Field(default_factory=_all_series, min_length=1, max_length=20)
     arc_protection: bool = Field(True, description="УЗДП по п. 10.14 СП 256")
 
 
@@ -205,7 +318,7 @@ class Info(Strict):
 
 
 class Project(Strict):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     info: Info = Field(default_factory=Info)
     source: Annotated[Transformer | KnownFault, Field(discriminator="kind")]
     settings: Settings = Field(default_factory=Settings)

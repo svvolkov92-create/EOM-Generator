@@ -56,12 +56,13 @@ class Insert:
 class Hit:
     """Область щелчка на экране."""
 
-    kind: Literal["line", "board"]
+    kind: Literal["line", "board", "cell", "section"]
     element_id: str
     x: float
     y: float
     width: float
     height: float
+    field: str = ""  # что правится щелчком: длина, нагрузка, кабель, автомат
 
 
 Primitive = Segment | Circle | Label | Insert

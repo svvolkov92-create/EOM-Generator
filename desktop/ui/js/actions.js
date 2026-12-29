@@ -5,7 +5,6 @@ import {
   below,
   boardOf,
   change,
-  errors,
   feeders,
   forgetRecovery,
   lineOf,
@@ -13,26 +12,28 @@ import {
   newId,
   ownerOf,
   recovery,
-  redo,
   root,
   saved,
   select,
   state,
-  undo,
 } from './state.js';
 
 const DEFAULTS = {
   section: 1,
   reserved: false,
   moment_length_m: null,
-  laying: 'E',
   ambient_c: 25,
   grouped: 1,
-  metal: 'cu',
+  brand: null,
+  fixed: null,
+  arc: null,
   device_a: null,
   cable_mm2: null,
   override_reason: '',
 };
+
+const NO_CHOICE = {device_a: null, cable_mm2: null, brand: null, override_reason: ''};
+const route = (length_m, way = 'tray') => [{way, length_m, diameter_mm: null, note: ''}];
 
 const consumer = kind => ({
   kind,
@@ -60,24 +61,30 @@ export async function attempt(work) {
   }
 }
 
-export function addLine() {
+export function addLine(boardId = state.board) {
   const id = newId('l');
-  const phase = state.result?.boards[state.board]?.phase ?? 'ABC';
-  change(() =>
-    boardOf(state.board).lines.push({
-      ...DEFAULTS,
-      id,
-      name: 'Новая линия',
-      board_id: null,
-      load: consumer('light'),
-      phase: phase === 'ABC' ? 'A' : phase,
-      length_m: 20,
-    }),
-  );
-  select({line: id});
+  const board = boardOf(boardId);
+  const phase = state.result?.boards[boardId]?.phase ?? 'ABC';
+  const line = {
+    ...DEFAULTS,
+    id,
+    name: 'Новая линия',
+    board_id: null,
+    load: consumer('light'),
+    phase: phase === 'ABC' ? 'A' : phase,
+    route: route(20),
+  };
+  if (board.floors.length) {
+    const last = board.lines.at(-1);
+    Object.assign(line, {name: `Квартира ${board.lines.length + 1}`, load: consumer('flats'), phase: 'ABC'[board.lines.length % 3]});
+    if (last) line.route = structuredClone(last.route);
+  }
+  change(() => board.lines.push(line));
+  select({page: 'board', board: boardId, line: id});
 }
 
 export function addBoard(parentId) {
+  if (!mayHold(boardOf(parentId), null)) return;
   const id = newId('b');
   const names = new Set(state.project.boards.map(b => b.name));
   let n = 1;
@@ -86,8 +93,8 @@ export function addBoard(parentId) {
   const line = newId('l');
   const phase = state.result?.boards[parentId]?.phase ?? 'ABC';
   change(project => {
-    project.boards.push({id, name, lines: []});
-    boardOf(parentId).lines.push({...DEFAULTS, id: line, name: `Питание щита ${name}`, board_id: id, load: null, phase, length_m: 10});
+    project.boards.push({id, name, lines: [], floors: []});
+    boardOf(parentId).lines.push({...DEFAULTS, id: line, name: `Питание щита ${name}`, board_id: id, load: null, phase, route: route(10)});
   });
   state.folded.delete(parentId);
   select(state.page === 'tree' ? {line} : {page: 'board', board: id, line: null, sheet: 0});
@@ -117,21 +124,92 @@ export function removeLine(id) {
   toast('Линия удалена. Вернуть — «Отменить».');
 }
 
-export function copyLine(id) {
-  const copy = newId('l');
-  change(() => {
-    const {lines} = ownerOf(id);
-    const at = lines.findIndex(l => l.id === id);
-    lines.splice(at + 1, 0, {...structuredClone(lines[at]), id: copy});
-  });
-  select({line: copy});
+/** Линия вместе со щитом, который она питает, и всем, что под ним. */
+const branch = line => structuredClone({line, boards: line.board_id ? below(boardOf(line.board_id)) : []});
+
+export function copy(id) {
+  state.clipboard = branch(lineOf(id));
+  const {line, boards} = state.clipboard;
+  toast(`Скопировано: ${boards.length ? boards[0].name : line.name}. Вставить — правой кнопкой по щиту.`);
 }
 
-export function moveLine(id, targetId) {
+export function paste(targetId) {
+  if (state.clipboard) insert(structuredClone(state.clipboard), targetId);
+}
+
+export function repeat(id) {
+  const {id: owner, lines} = ownerOf(id);
+  insert(branch(lineOf(id)), owner, lines.findIndex(l => l.id === id) + 1);
+}
+
+function insert({line, boards}, targetId, at = Infinity) {
+  const target = boardOf(targetId);
+  if (!mayHold(target, line)) return;
+  const names = new Set(state.project.boards.map(b => b.name));
+  const ids = new Map(boards.map(b => [b.id, newId('b')]));
+  const renew = l => {
+    l.id = newId('l');
+    if (l.board_id) l.board_id = ids.get(l.board_id);
+  };
+  for (const board of boards) {
+    const old = board.name;
+    board.id = ids.get(board.id);
+    board.name = freeName(old, names);
+    names.add(board.name);
+    for (const l of [line, ...boards.flatMap(b => b.lines)]) if (l.name === `Питание щита ${old}`) l.name = `Питание щита ${board.name}`;
+  }
+  [line, ...boards.flatMap(b => b.lines)].forEach(renew);
+  if (target !== root()) line.section = 1;
+  change(project => {
+    project.boards.push(...boards);
+    boardOf(targetId).lines.splice(at, 0, line);
+  });
+  state.folded.delete(targetId);
+  select({line: line.id});
+  toast(`${boards.length ? boards[0].name : line.name}: добавлено в ${target.name}`);
+}
+
+/** ЩВ → ЩВ-2, ЩР-2 → ЩР-3. */
+function freeName(name, used) {
+  if (!used.has(name)) return name;
+  const [, base, number] = /^(.*?)(?:-(\d+))?$/.exec(name);
+  let n = Number(number ?? 1);
+  do n += 1;
+  while (used.has(`${base}-${n}`));
+  return `${base}-${n}`;
+}
+
+function mayHold(board, line) {
+  if (!board.floors.length || (line?.load?.kind === 'flats' && line.load.qty === 1)) return true;
+  toast('В этажном щите могут быть только линии к квартирам.');
+  return false;
+}
+
+export function setChoice(id, patch, reason) {
+  change(() => Object.assign(lineOf(id), patch, {override_reason: reason}));
+}
+
+export function resetChoice(id, kind) {
+  change(() => {
+    const line = lineOf(id);
+    Object.assign(line, kind === 'devices' ? {device_a: null} : kind === 'cables' ? {cable_mm2: null, brand: null} : NO_CHOICE);
+    if (!line.device_a && !line.cable_mm2) line.override_reason = '';
+  });
+}
+
+export function enter(boardId) {
+  select({page: 'board', board: boardId, line: null, sheet: 0});
+}
+
+/** Сменить щит питания, а у ВРУ — и секцию шин. */
+export function moveLine(id, targetId, section) {
   const line = lineOf(id);
   const from = ownerOf(id);
   const target = boardOf(targetId);
-  if (!target || target === from || line.board_id === targetId) return;
+  if (!target || line.board_id === targetId) return;
+  const bus = target === root() ? (section ?? (target === from ? line.section : 1)) : 1;
+  if (target === from && bus === line.section) return;
+  if (!mayHold(target, line)) return;
   if (line.board_id && below(boardOf(line.board_id)).includes(target)) {
     toast('Щит нельзя запитать от самого себя или от вложенного щита.');
     return;
@@ -139,15 +217,15 @@ export function moveLine(id, targetId) {
   change(() => {
     from.lines.splice(from.lines.indexOf(line), 1);
     target.lines.push(line);
-    if (target !== root()) line.section = 1;
+    line.section = bus;
   });
   state.folded.delete(targetId);
   select(state.page === 'board' ? {board: targetId, line: id, sheet: 0} : {line: id});
-  toast(`Питание теперь от ${target.name}`);
+  toast(`Питание теперь от ${target.name}${target === root() ? `, секция ${bus}` : ''}`);
 }
 
-export async function balance() {
-  const next = await attempt(() => call('balance', {project: state.project, board_id: state.board}));
+export async function balance(boardId = state.board) {
+  const next = await attempt(() => call('balance', {project: state.project, board_id: boardId}));
   if (!next) return;
   change(project => (project.boards = next.boards));
   toast('Фазы разложены в этом щите и во всех щитах ниже');
@@ -186,7 +264,7 @@ export async function createNew() {
   const project = await attempt(() => call('example'));
   if (!project) return;
   if (choice === 'empty') {
-    project.boards = [{id: 'vru', name: 'ВРУ', lines: []}];
+    project.boards = [{id: 'vru', name: 'ВРУ', lines: [], floors: []}];
     Object.assign(project.info, {name: 'Новый объект', code: '', allowed_kw: null});
   }
   await load(project, null);
@@ -229,6 +307,8 @@ export async function release(kinds, draft) {
 }
 
 export async function start() {
+  state.catalog = await attempt(() => call('catalog'));
+  if (!state.catalog) return;
   const copy = recovery();
   if (copy?.project) {
     const {choice} = await ask(
@@ -239,33 +319,22 @@ export async function start() {
         ['yes', 'Продолжить', true],
       ],
     );
-    if (choice === 'yes') {
-      await load(copy.project, copy.path, true);
+    const restored = choice === 'yes' && (await attempt(() => call('restore', {project: copy.project})));
+    if (restored) {
+      await load(restored, copy.path, true);
       return;
     }
-    forgetRecovery();
+    if (choice !== 'yes') forgetRecovery();
   }
   const project = await attempt(() => call('example'));
   if (project) await load(project, null);
 }
 
-export const BUTTONS = {
-  new: createNew,
-  open: openFile,
-  save: () => save(),
-  saveAs: () => save(true),
-  undo,
-  redo,
-  balance,
-  addLine,
-  addBoard: () => addBoard(state.page === 'tree' ? selectedBoard() : state.board),
-  removeBoard: () => removeBoard(state.board),
-  fold: () => {
-    const nested = state.project.boards.slice(1).map(b => b.id);
-    state.folded = new Set(state.folded.size ? [] : nested);
-    select({});
-  },
-};
+export function foldAll() {
+  const nested = state.project.boards.slice(1).map(b => b.id);
+  state.folded = new Set(state.folded.size ? [] : nested);
+  select({});
+}
 
 /** Щит, к которому относится выделение в дереве. */
 export function selectedBoard() {
@@ -273,5 +342,3 @@ export function selectedBoard() {
   if (!line) return root().id;
   return line.board_id ?? ownerOf(line.id).id;
 }
-
-export const hasErrors = () => errors().length > 0;

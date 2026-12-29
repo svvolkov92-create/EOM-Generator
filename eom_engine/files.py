@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from collections.abc import Callable
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from eom_core.migrate import migrate
 from eom_core.model import Project
 
 PROJECT_SUFFIX = ".eom"
@@ -51,7 +53,9 @@ def load_project(path: str) -> Project:
     except OSError as exc:
         raise FileProblem(f"Файл не читается: {exc.strerror}.") from exc
     try:
-        return Project.model_validate_json(raw)
+        return Project.model_validate(migrate(json.loads(raw)))
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
+        raise FileProblem("Файл повреждён: это не проект ЭОМ-Конструктора.") from exc
     except ValidationError as exc:
         raise FileProblem(f"Файл повреждён или создан другой программой: {describe(exc)}") from exc
 

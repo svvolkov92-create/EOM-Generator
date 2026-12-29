@@ -6,7 +6,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 
-from .model import Board, Line, Load, Phase, Project
+from .model import Board, Kind, Line, Load, Phase, Project
+
+SINGLE = (Phase.A, Phase.B, Phase.C)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,14 +64,43 @@ class Tree:
         inherited = self.board_phase(board)
         return line.phase if inherited is Phase.ABC else inherited
 
+    def floor_phase(self, board: Board, line: Line, index: int) -> Phase:
+        """Фаза квартиры на этаже: чередование продолжается с этажа на этаж."""
+        phase = self.phase(board, line)
+        if phase is Phase.ABC or self.board_phase(board) is not Phase.ABC:
+            return phase
+        return SINGLE[(SINGLE.index(phase) + index * len(board.lines)) % 3]
+
+    def copies(self, board: Board) -> int:
+        """Сколько одинаковых щитов описывает эта запись."""
+        return max(1, len(board.floors))
+
     def leaves(self, board: Board, section: int | None = None) -> list[Leaf]:
         """Все электроприёмники ниже щита на любой глубине."""
+        if board.floors:
+            return [Leaf(line, line.load, self.floor_phase(board, line, i)) for i in range(len(board.floors)) for line in board.lines if line.load is not None]
         found: list[Leaf] = []
         for line in board.lines:
             if section is not None and line.section != section:
                 continue
-            if line.load is not None:
+            if line.fixed is not None:
+                found.append(Leaf(line, fixed_as_load(line), self.phase(board, line)))
+            elif line.load is not None:
                 found.append(Leaf(line, line.load, self.phase(board, line)))
             elif line.board_id is not None:
                 found.extend(self.leaves(self.boards[line.board_id]))
         return found
+
+
+def fixed_as_load(line: Line) -> Load:
+    """Заданная инженером нагрузка входит в суммы как готовое задание, без своих коэффициентов."""
+    assert line.fixed is not None  # noqa: S101  вызывается только для таких линий
+    base = line.load
+    return Load(
+        kind=Kind.BUILTIN,
+        unit_kw=line.fixed.p_kw,
+        cos=line.fixed.cos,
+        reserve=bool(base and base.reserve),
+        fire_safety=bool(base and base.is_fire_safety),
+        off_in_fire=bool(base and base.off_in_fire),
+    )

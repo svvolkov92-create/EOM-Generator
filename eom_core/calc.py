@@ -11,9 +11,10 @@ from .loads import Demand
 from .model import Board, Kind, Line, Load, Mode, Phase, Project
 from .selection import Choice, Duty
 from .tables import table
-from .tree import Tree
+from .tree import Leaf, Tree, fixed_as_load
 
 MAX_PASSES = 8
+RISER_SHARE = 0.6  # остальное — линии от этажного щита до квартиры
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +67,7 @@ class Result:
     boards: dict[str, BoardResult] = field(default_factory=dict)
     lines: dict[str, LineResult] = field(default_factory=dict)
     inputs: list[InputResult] = field(default_factory=list)
+    duties: dict[str, Duty] = field(default_factory=dict)
 
 
 def calculate(project: Project) -> Result:
@@ -109,6 +111,7 @@ def _pass(
             duty = _duty(project, tree, demands, board, line, pair, drop, path_m, rated)
             choice = selection.choose(duty, project)
             chosen[line.id] = choice
+            result.duties[line.id] = duty
             total = drop + choice.drop
             length = path_m + line.length_m
             if line.board_id:
@@ -145,11 +148,14 @@ def _duty(
     if line.load is not None:
         return _final_duty(project, line, line.load, phase, pair, drop, path_m)
     child = tree.boards[line.board_id or ""]
-    worst = max(demands[child.id].values(), key=lambda d: d.current_a)
+    worst = _feeder_demand(project, tree, demands, line, child, phase)
     leaves = tree.leaves(child)
     flats = [x for x in leaves if x.load.kind is Kind.FLATS]
     below = max((rated.get(x.id, 0) for x in child.lines), default=0)
     steps = tree.depth(child) + tree.height(child)
+    last = child.floors[-1].offset_m if child.floors else 0.0
+    mean = sum(f.offset_m for f in child.floors) / len(child.floors) if child.floors else 0.0
+    fire = line.reserved or (bool(leaves) and all(x.load.is_fire_safety for x in leaves))
     return Duty(
         line=line,
         phase=phase,
@@ -159,21 +165,44 @@ def _duty(
         current_a=worst.current_a,
         start_a=0.0,
         below_a=math.ceil(below * project.settings.step - 1e-9),
-        fire=line.reserved or (bool(leaves) and all(x.load.is_fire_safety for x in leaves)),
+        fire=fire,
         electric_stove=any(x.load.stove == "electric" for x in flats),
         is_riser=bool(flats),
-        drop_limit=project.settings.feeder_du / steps,
+        drop_limit=_riser_limit(project) - drop if child.floors else project.settings.feeder_du / steps,
         drop_before=drop,
         upstream=pair,
         fault_v=project.settings.u_fault,
-        arc_protection=project.settings.arc_protection,
+        arc_protection=False,
+        brands=_brands(project, line, fire=fire, final=False),
+        series=tuple(project.settings.breakers),
+        near_m=max(0.0, line.length_m - last) if child.floors else None,
+        moment_m=max(0.0, line.length_m - last + mean) if child.floors else None,
     )
 
 
+def _feeder_demand(project: Project, tree: Tree, demands: dict[str, dict[Mode, Demand]], line: Line, child: Board, phase: Phase) -> Demand:
+    if line.fixed is None:
+        return max(demands[child.id].values(), key=lambda d: d.current_a)
+    leaf = Leaf(line, fixed_as_load(line), phase)
+    return loads.demand(project, [leaf], Mode.FIRE, house=False, phase=phase)
+
+
+def _riser_limit(project: Project) -> float:
+    """Стояк и линия к квартире вместе укладываются в предел за вычетом сетей квартиры."""
+    return (voltage.limit_percent(Kind.FLATS, 0) - project.settings.flat_du) * RISER_SHARE
+
+
+def _brands(project: Project, line: Line, *, fire: bool, final: bool) -> tuple[str, ...]:
+    if line.brand:
+        return (line.brand,)
+    cables = project.settings.cables
+    return tuple(cables.fire if fire else cables.final if final else cables.feeder)
+
+
 def _final_duty(project: Project, line: Line, load: Load, phase: Phase, pair: Pair, drop: float, path_m: float) -> Duty:
-    cos = loads.power_factor(load)
+    cos = line.fixed.cos if line.fixed else loads.power_factor(load)
     factor = 1.0 if load.demand is None else load.demand
-    p_kw = loads.power_kw(load) * factor
+    p_kw = line.fixed.p_kw if line.fixed else loads.power_kw(load) * factor
     current = loads.single_current(p_kw, cos, phase, project.settings)
     motor = load.kind in (Kind.MOTOR, Kind.LIFT, Kind.FIRE)
     # На общей линии нескольких двигателей пускается один, остальные уже работают.
@@ -195,6 +224,8 @@ def _final_duty(project: Project, line: Line, load: Load, phase: Phase, pair: Pa
         upstream=pair,
         fault_v=project.settings.u_fault,
         arc_protection=project.settings.arc_protection,
+        brands=_brands(project, line, fire=load.is_fire_safety, final=load.kind is not Kind.FLATS or load.qty == 1),
+        series=tuple(project.settings.breakers),
     )
 
 

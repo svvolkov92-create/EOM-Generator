@@ -16,9 +16,13 @@ from eom_core import __version__
 from eom_core.balance import balance_phases
 from eom_core.calc import BoardResult, LineResult, Result, calculate
 from eom_core.checks import Issue, Level, check
+from eom_core.floors import FloorForm, generate
 from eom_core.loads import Demand
+from eom_core.migrate import migrate
 from eom_core.model import Project
 from eom_core.protocol import Step
+from eom_core.selection import Offer, offers
+from eom_core.tables import table
 from eom_docs import album, dxf, report, svg, tables, xlsx
 from eom_docs.sheet import Sheet
 
@@ -37,7 +41,11 @@ class Engine:
             "ping": self.ping,
             "example": self.example,
             "calculate": self.calculate,
+            "catalog": self.catalog,
             "balance": self.balance,
+            "restore": self.restore,
+            "offers": self.offers,
+            "floors": self.floors,
             "sheet": self.sheet,
             "open": self.open,
             "save": self.save,
@@ -73,7 +81,7 @@ class Engine:
         return _dump(Project.model_validate_json(text))
 
     def calculate(self, project: dict[str, Any]) -> dict[str, Any]:
-        model = Project.model_validate(project)
+        model = _model(project)
         result = calculate(model)
         issues = check(result)
         draft = any(i.level is Level.ERROR for i in issues)
@@ -89,8 +97,47 @@ class Engine:
             "tables": [{"id": t.id, "title": t.title, "columns": t.columns, "rows": t.rows, "note": t.note} for t in tables.build(result)],
         }
 
+    def catalog(self) -> dict[str, Any]:
+        ways = {k: v for k, v in table("cables_50571")["ways"].items() if isinstance(v, dict)}
+        return {
+            "brands": table("cables_22483")["brands"],
+            "breakers": [{"series": b["series"], "icu_ka": b["icu_ka"], "rated": b["rated"]} for b in table("devices")["breakers"]],
+            "ways": [{"id": key, "title": way["title"], "pipe": way["pipe"]} for key, way in ways.items()],
+        }
+
+    def restore(self, project: dict[str, Any]) -> dict[str, Any]:
+        """Аварийная копия могла остаться от прошлой версии программы."""
+        return _dump(_model(project))
+
+    def offers(self, project: dict[str, Any], line_id: str) -> dict[str, Any]:
+        """Что можно поставить на линию вместо принятого и почему остальное не подходит."""
+        model = _model(project)
+        result = calculate(model)
+        if line_id not in result.lines:
+            raise Refusal("Такой линии нет.")
+        devices, cables = offers(result.duties[line_id], model, result.lines[line_id].choice)
+        return {
+            "devices": [{"rated": o.device.rated_a, "title": f"{o.device.series} {o.device.label}", "note": o.cable.size} | _offer(o) for o in devices],
+            "cables": [{"brand": o.cable.brand, "mm2": o.cable.mm2, "title": f"{o.cable.brand} {o.cable.size}", "note": ""} | _offer(o) for o in cables],
+        }
+
+    def floors(self, project: dict[str, Any], form: dict[str, Any]) -> dict[str, Any]:
+        """Стояки и этажные щиты по анкете. Сам проект не меняется: возвращается новый."""
+        model = _model(project)
+        try:
+            made = generate(model, FloorForm.model_validate(form))
+        except ValidationError:
+            raise
+        except ValueError as exc:
+            raise Refusal(str(exc)) from exc
+        known = {b.id for b in model.boards}
+        added = [b for b in made.boards if b.id not in known]
+        names = [f.name for b in added for f in b.floors]
+        flats = sum(len(b.floors) * len(b.lines) for b in added)
+        return {"project": _dump(made), "risers": len(added), "names": names, "flats": flats}
+
     def balance(self, project: dict[str, Any], board_id: str) -> dict[str, Any]:
-        model = Project.model_validate(project)
+        model = _model(project)
         if board_id not in {b.id for b in model.boards}:
             raise Refusal("Такого щита нет.")
         return _dump(balance_phases(model, board_id))
@@ -105,10 +152,10 @@ class Engine:
         return _dump(files.load_project(path))
 
     def save(self, project: dict[str, Any], path: str) -> dict[str, Any]:
-        return {"path": str(files.save_project(Project.model_validate(project), path))}
+        return {"path": str(files.save_project(_model(project), path))}
 
     def export(self, project: dict[str, Any], folder: str, kinds: list[str], draft: bool = False) -> dict[str, Any]:
-        model = Project.model_validate(project)
+        model = _model(project)
         target = files.folder(folder)
         if not kinds or set(kinds) - DOCUMENTS.keys():
             raise Refusal("Не выбраны документы.")
@@ -139,8 +186,16 @@ def _failure(number: object, kind: str, error: str) -> dict[str, Any]:
     return {"id": number, "ok": False, "kind": kind, "error": error}
 
 
+def _model(data: object) -> Project:
+    return Project.model_validate(migrate(data))
+
+
 def _dump(project: Project) -> dict[str, Any]:
     return project.model_dump(mode="json")
+
+
+def _offer(offer: Offer) -> dict[str, Any]:
+    return {"problems": offer.problems, "current": offer.current}
 
 
 def _step(step: Step) -> dict[str, Any]:
@@ -193,6 +248,8 @@ def _line(item: LineResult) -> dict[str, Any]:
         "extras": ", ".join(extras),
         "rated": d.rated_a,
         "cable": f"{c.cable.brand} {c.cable.size}",
+        "brand": c.cable.brand,
+        "route": tables.route_text(item.line),
         "mm2": c.cable.mm2,
         "decided_by": c.decided_by,
         "manual": c.manual,

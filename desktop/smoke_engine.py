@@ -23,6 +23,9 @@ project = call("example")
 result = call("calculate", project=project)
 assert not [i for i in result["issues"] if i["level"] == "error"]
 assert call("sheet", sheet_id="tree")["svg"].startswith("<svg")
+assert call("catalog")["brands"]
+assert call("offers", project=project, line_id=project["boards"][0]["lines"][0]["id"])["cables"]
+assert call("floors", project=project, form={"parent_id": project["boards"][0]["id"], "replace_flats": True})["names"]
 with tempfile.TemporaryDirectory() as folder:
     path = str(Path(folder) / "Проверка.eom")
     call("save", project=project, path=path)

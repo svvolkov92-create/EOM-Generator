@@ -46,7 +46,7 @@ def test_wrong_arguments_do_not_leak_internals(engine):
 
 
 def test_bad_project_names_the_field(engine, example):
-    example["boards"][0]["lines"][0]["length_m"] = -5
+    example["boards"][0]["lines"][0]["route"][0]["length_m"] = -5
     answer = call(engine, "calculate", project=example)
     assert answer["kind"] == "data"
     assert "length_m" in answer["error"]
@@ -120,3 +120,37 @@ def test_stdio_survives_garbage():
     assert first["kind"] == "protocol"
     assert second["id"] == 7
     assert second["ok"]
+
+
+OLD = {
+    "schema_version": 1,
+    "source": {"kind": "known", "ik3_ka": 6, "ik1_ka": 3.5, "origin": "ТУ"},
+    "boards": [
+        {"id": "v", "name": "ВРУ", "lines": [{"id": "a", "name": "Печь", "length_m": 45, "laying": "C", "metal": "cu", "load": {"kind": "heat", "unit_kw": 6}}]}
+    ],
+}
+
+
+def test_first_version_file_and_recovery_copy_open(engine, tmp_path):
+    path = tmp_path / "старый.eom"
+    path.write_text(json.dumps(OLD), encoding="utf-8")
+    opened = call(engine, "open", path=str(path))["result"]
+    assert opened["schema_version"] == 2
+    assert opened["boards"][0]["lines"][0]["route"][0]["way"] == "wall"
+    assert call(engine, "restore", project=OLD)["result"] == opened
+
+
+def test_offers_and_floors_do_not_change_the_project(engine, example):
+    before = json.dumps(example)
+    offered = call(engine, "offers", project=example, line_id="f_shop")["result"]
+    assert sum(x["current"] for x in offered["cables"]) == 1
+    made = call(engine, "floors", project=example, form={"parent_id": "vru", "last_floor": 25, "replace_flats": True})["result"]
+    assert (made["risers"], len(made["names"]), made["flats"]) == (4, 24, 96)
+    assert json.dumps(example) == before
+
+
+def test_refusals_are_explained(engine, example):
+    answer = engine.handle({"id": 1, "cmd": "offers", "args": {"project": example, "line_id": "нет"}})
+    assert (answer["ok"], answer["kind"]) == (False, "refusal")
+    answer = engine.handle({"id": 1, "cmd": "floors", "args": {"project": example, "form": {"parent_id": "vru", "first_floor": 9, "last_floor": 2}}})
+    assert "последний этаж ниже первого" in answer["error"]

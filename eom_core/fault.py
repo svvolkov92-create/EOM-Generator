@@ -54,15 +54,18 @@ def cable_ohm_per_km(mm2: float, metal: str, celsius: float) -> tuple[float, flo
     return r20 * (1 + COPPER_SLOPE * (celsius - 20)), data["x"][index]
 
 
-def cable(mm2: float, metal: str, length_m: float, parallel: int, settings: Settings) -> Pair:
-    """Петля «фаза — защитный проводник» того же сечения: z0 = zф + 3·zPE."""
+def cable(mm2: float, metal: str, length_m: float, parallel: int, settings: Settings, near_m: float | None = None) -> Pair:
+    """Петля «фаза — защитный проводник» того же сечения: z0 = zф + 3·zPE.
 
-    def at(celsius: float) -> Impedance:
+    near_m — ближнее ответвление стояка: наибольший ток берётся там, наименьший — в дальнем конце.
+    """
+
+    def at(celsius: float, metres: float) -> Impedance:
         r, x = cable_ohm_per_km(mm2, metal, celsius)
-        z = complex(r, x) * length_m / parallel
+        z = complex(r, x) * metres / parallel
         return Impedance(z, 4 * z)
 
-    return Pair(at(20), at(settings.hot_c))
+    return Pair(at(20, length_m if near_m is None else near_m), at(settings.hot_c, length_m))
 
 
 def source(src: Transformer | KnownFault, settings: Settings) -> Pair:
