@@ -18,6 +18,7 @@ MAX_BOARDS = 500
 MAX_LINES = 200
 MAX_SEGMENTS = 8
 MAX_FLOORS = 60
+MAX_FLATS = 12
 
 
 def _plain_text(value: str) -> str:
@@ -37,7 +38,12 @@ def _standard_section(value: float) -> float:
     return value
 
 
+def _catalog_section(value: float) -> float:
+    return value if value in table("busbars")["section_mm2"] else _standard_section(value)
+
+
 Section = Annotated[float, AfterValidator(_standard_section)]
+LineSection = Annotated[float, AfterValidator(_catalog_section)]
 
 
 class Strict(BaseModel):
@@ -54,6 +60,7 @@ class Kind(StrEnum):
     EMERGENCY = "emergency"
     SOCKET = "socket"
     HEAT = "heat"
+    COOKER = "cooker"
     CLEANING = "cleaning"
     FIRE = "fire"
     BUILTIN = "builtin"
@@ -93,6 +100,8 @@ class Load(Strict):
     reserve: bool = False
     fire_safety: bool = Field(False, description="Работает при пожаре: огнестойкая линия, без УДТ, через АВР")
     off_in_fire: bool = False
+    safety_system: bool = Field(False, description="Система безопасности I категории (СБС): можно питать от ПЭСПЗ")
+    overload_known: bool = Field(False, description="Для противодымной вентиляции: перегрузка двигателя известна, нужен тепловой расцепитель")
 
     @model_validator(mode="after")
     def _check(self) -> Load:
@@ -159,6 +168,8 @@ def _known_brand(name: str) -> str:
 
 
 Brand = Annotated[str, AfterValidator(_known_brand)]
+Build = Literal["multi", "single", "busbar"]
+Control = Literal["", "photo", "sensor", "contactor"]
 
 
 class Line(Strict):
@@ -172,12 +183,19 @@ class Line(Strict):
     route: list[Segment] = Field(default_factory=lambda: [Segment()], min_length=1, max_length=MAX_SEGMENTS)
     moment_length_m: float | None = Field(None, ge=0, le=5000, description="Приведённая длина для ΔU")
     ambient_c: int = Field(25, ge=10, le=60)
-    grouped: int = Field(1, ge=1, le=20, description="Число цепей, проложенных вместе")
+    grouped: int | None = Field(None, ge=1, le=40, description="Число цепей, проложенных вместе; пусто — как у щита")
+    build: Build = Field("multi", description="Многожильный кабель, пучок одножильных или шинопровод")
+    panel_id: Id | None = Field(None, description="Типовой квартирный щит")
+    level: Text = Field("", description="Этаж или отметка, где находится конец линии")
+    position: Text = Field("", description="Позиция по заданию смежника")
+    origin: Text = Field("", description="Откуда взята нагрузка: файл, раздел, дата")
+    control: Control = Field("", description="Управление освещением")
+    control_m: float = Field(0, ge=0, le=2000, description="Длина контрольного кабеля до датчика")
     brand: Brand | None = Field(None, description="Марка, заданная инженером")
     fixed: FixedLoad | None = None
     arc: bool | None = Field(None, description="УЗДП: пусто — по правилам проекта")
     device_a: int | None = Field(None, ge=1, le=1600, description="Номинал, заданный инженером")
-    cable_mm2: Section | None = None
+    cable_mm2: LineSection | None = None
     override_reason: Text = ""
 
     @model_validator(mode="after")
@@ -186,6 +204,12 @@ class Line(Strict):
             raise ValueError("линия питает либо щит, либо электроприёмник")
         if (self.device_a or self.cable_mm2) and not self.override_reason:
             raise ValueError("для своего номинала или сечения нужна причина")
+        if self.build != "multi" and (self.board_id is None or self.phase is not Phase.ABC):
+            raise ValueError("одножильные кабели и шинопровод — только для трёхфазных линий к щитам")
+        if self.cable_mm2 and (self.cable_mm2 in table("busbars")["section_mm2"]) is not (self.build == "busbar"):
+            raise ValueError("сечение от другого исполнения линии: выберите его заново")
+        if self.panel_id and (self.load is None or self.load.kind is not Kind.FLATS):
+            raise ValueError("квартирный щит задаётся только для линии к квартире")
         if self.moment_length_m is not None and self.moment_length_m > self.length_m:
             raise ValueError("приведённая длина больше полной")
         return self
@@ -207,15 +231,26 @@ class Floor(Strict):
 class Board(Strict):
     id: Id
     name: Name
+    role: Literal["board", "fire", "flat"] = Field("board", description="Обычный щит, панель ПЭСПЗ, типовой квартирный щит")
+    grouped: int | None = Field(None, ge=1, le=40, description="Сколько кабелей щита лежит рядом в лотке")
+    meter: bool = Field(False, description="Счётчик на вводе щита")
+    tenant: bool = Field(False, description="Встроенное помещение со своим потребителем")
+    enclosure: Text = Field("", description="Тип корпуса, IP")
     lines: list[Line] = Field(default_factory=list, max_length=MAX_LINES)
     floors: list[Floor] = Field(default_factory=list, max_length=MAX_FLOORS, description="Этажные щиты одного стояка; линии — типовой этаж")
 
     @model_validator(mode="after")
     def _check(self) -> Board:
+        if self.role == "flat" and (self.floors or any(x.board_id or (x.load and x.load.kind is Kind.FLATS) for x in self.lines)):
+            raise ValueError("в квартирном щите — только групповые линии квартиры")
         if not self.floors:
             return self
         if any(x.load is None or x.load.kind is not Kind.FLATS or x.load.qty != 1 for x in self.lines):
             raise ValueError("в этажном щите могут быть только линии к отдельным квартирам")
+        if self.role != "board":
+            raise ValueError("этажный щит не может быть панелью ПЭСПЗ")
+        if len(self.lines) > MAX_FLATS:
+            raise ValueError(f"в этажном щите не больше {MAX_FLATS} квартир: добавьте на этаж второй щит")
         if any(x.fixed for x in self.lines):
             raise ValueError("в этажном щите нагрузка квартир не задаётся: задайте её для стояка")
         offsets = [f.offset_m for f in self.floors]
@@ -273,13 +308,13 @@ class CableChoice(Strict):
 
 
 def _known_series(name: str) -> str:
-    if name not in {b["series"] for b in table("devices")["breakers"]}:
+    if name not in _all_series():
         raise ValueError("такой серии автоматов нет в каталоге")
     return name
 
 
 def _all_series() -> list[str]:
-    return [b["series"] for b in table("devices")["breakers"]]
+    return [b["series"] for b in table("devices")["breakers"] if not b.get("magnetic")]
 
 
 Series = Annotated[str, AfterValidator(_known_series)]
@@ -302,6 +337,10 @@ class Settings(Strict):
     spare_slots: float = Field(20, ge=0, le=100, description="Резервные места в щитах, %")
     cables: CableChoice = Field(default_factory=CableChoice)
     breakers: list[Series] = Field(default_factory=_all_series, min_length=1, max_length=20)
+    root_breakers: list[Series] = Field(default_factory=_all_series, min_length=1, max_length=20, description="Серии автоматов в ВРУ")
+    light_mm2: Section = Field(1.5, description="Наименьшее сечение групп освещения, принятое в отделе")
+    socket_mm2: Section = Field(2.5, description="Наименьшее сечение розеточных групп, принятое в отделе")
+    pipe_step_m: float = Field(0.3, gt=0, le=2, description="Шаг крепления труб")
     arc_protection: bool = Field(True, description="УЗДП по п. 10.14 СП 256")
 
 
@@ -310,6 +349,7 @@ class Info(Strict):
     code: Text = ""
     stage: Literal["П", "Р"] = "Р"
     floors: int = Field(9, ge=1, le=100)
+    levels: list[Name] = Field(default_factory=list, max_length=80, description="Этажи и отметки снизу вверх")
     allowed_kw: float | None = Field(None, gt=0, le=100000, description="Разрешённая мощность по ТУ")
     company: Text = ""
     author: Text = ""
@@ -317,12 +357,26 @@ class Info(Strict):
     chief: Text = ""
 
 
+class Extra(Strict):
+    """Позиция спецификации, которую инженер добавил сам: лоток, светильник, коробка."""
+
+    group: Name = "Материалы"
+    name: Name
+    mark: Text = ""
+    code: Text = ""
+    maker: Text = ""
+    unit: Name = "шт."
+    qty: float = Field(gt=0, le=1e6)
+    note: Text = ""
+
+
 class Project(Strict):
-    schema_version: Literal[2] = 2
+    schema_version: Literal[3] = 3
     info: Info = Field(default_factory=Info)
     source: Annotated[Transformer | KnownFault, Field(discriminator="kind")]
     settings: Settings = Field(default_factory=Settings)
     boards: list[Board] = Field(min_length=1, max_length=MAX_BOARDS, description="Первый щит — ВРУ")
+    extras: list[Extra] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def _check(self) -> Project:
@@ -337,6 +391,13 @@ class Project(Strict):
             raise ValueError(f"линия питает несуществующий щит: {', '.join(sorted(unknown))}")
         if len(set(fed)) != len(fed):
             raise ValueError("щит питается по двум линиям: второе питание задаётся признаком АВР")
+        if self.boards[0].role != "board" or self.boards[0].floors:
+            raise ValueError("первый щит проекта — ВРУ")
+        panels = {b.id for b in self.boards if b.role == "flat"}
+        if panels & set(fed):
+            raise ValueError("квартирный щит — типовой: он назначается квартирам, а не питается отдельной линией")
+        if any(x.panel_id and x.panel_id not in panels for b in self.boards for x in b.lines):
+            raise ValueError("квартире назначен щит, которого нет")
         self._check_reachable(boards)
         return self
 
@@ -349,5 +410,5 @@ class Project(Strict):
                 raise ValueError("петля в дереве сети")
             seen.add(board_id)
             queue.extend(line.board_id for line in boards[board_id].lines if line.board_id)
-        if lost := [b.name for b in self.boards if b.id not in seen]:
+        if lost := [b.name for b in self.boards if b.id not in seen and b.role != "flat"]:
             raise ValueError(f"щит без питания: {', '.join(lost)}")

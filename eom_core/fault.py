@@ -44,26 +44,32 @@ class Pair:
         return Pair(self.high + other.high, self.low + other.low)
 
 
-def cable_ohm_per_km(mm2: float, metal: str, celsius: float) -> tuple[float, float]:
+def cable_ohm_per_km(mm2: float, metal: str, celsius: float, build: str = "multi") -> tuple[float, float]:
     """Активное и реактивное сопротивления жилы, Ом/км (они же мОм/м)."""
+    if build == "busbar":
+        bus = table("busbars")
+        index = bus["section_mm2"].index(mm2)
+        return bus["r20" if celsius <= 20 else "r_hot"][index], bus["x"][index]
     data = table("cables_22483")
     index = data["sections"].index(mm2)
     r20 = data["r20"][metal][index]
     if r20 is None:
         raise ValueError(f"нет сопротивления для сечения {mm2} мм² ({metal})")
-    return r20 * (1 + COPPER_SLOPE * (celsius - 20)), data["x"][index]
+    return r20 * (1 + COPPER_SLOPE * (celsius - 20)), data["single_x"]["ohm_per_km"] if build == "single" else data["x"][index]
 
 
-def cable(mm2: float, metal: str, length_m: float, parallel: int, settings: Settings, near_m: float | None = None) -> Pair:
-    """Петля «фаза — защитный проводник» того же сечения: z0 = zф + 3·zPE.
+def cable(mm2: float, metal: str, length_m: float, parallel: int, settings: Settings, near_m: float | None = None, build: str = "multi") -> Pair:
+    """Петля «фаза — защитный проводник»: z0 = zф + 3·zPE. У кабеля PE того же сечения, у шинопровода — по каталогу.
 
     near_m — ближнее ответвление стояка: наибольший ток берётся там, наименьший — в дальнем конце.
     """
 
+    protective = table("busbars")["pe_ratio"] if build == "busbar" else 1
+
     def at(celsius: float, metres: float) -> Impedance:
-        r, x = cable_ohm_per_km(mm2, metal, celsius)
+        r, x = cable_ohm_per_km(mm2, metal, celsius, build)
         z = complex(r, x) * metres / parallel
-        return Impedance(z, 4 * z)
+        return Impedance(z, (1 + 3 * protective) * z)
 
     return Pair(at(20, length_m if near_m is None else near_m), at(settings.hot_c, length_m))
 

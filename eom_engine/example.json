@@ -1,10 +1,17 @@
 {
- "schema_version": 2,
+ "schema_version": 3,
  "info": {
   "name": "Многоквартирный жилой дом (пример)",
   "code": "00-00-ЭОМ",
   "stage": "Р",
   "floors": 9,
+  "levels": [
+   "Подвал",
+   "1 этаж",
+   "2–5 этаж",
+   "6–9 этаж",
+   "Технический этаж"
+  ],
   "allowed_kw": 230.0,
   "company": "",
   "author": "",
@@ -35,7 +42,7 @@
   "cables": {
    "feeder": [
     "ВВГнг(А)-LS",
-    "АВВГнг(А)-LS"
+    "АсВВГнг(А)-LS"
    ],
    "final": [
     "ВВГнг(А)-LS"
@@ -54,12 +61,30 @@
    "ВА88-40",
    "ВА88-43"
   ],
+  "root_breakers": [
+   "ВА47-29",
+   "ВА47-60М",
+   "ВА47-100",
+   "ВА88-32",
+   "ВА88-35",
+   "ВА88-37",
+   "ВА88-40",
+   "ВА88-43"
+  ],
+  "light_mm2": 1.5,
+  "socket_mm2": 2.5,
+  "pipe_step_m": 0.3,
   "arc_protection": true
  },
  "boards": [
   {
    "id": "vru",
    "name": "ВРУ",
+   "role": "board",
+   "grouped": 4,
+   "meter": false,
+   "tenant": false,
+   "enclosure": "IP31",
    "lines": [
     {
      "id": "riser1",
@@ -76,8 +101,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
-     "brand": "АВВГнг(А)-LS",
+     "build": "multi",
+     "level": "2–5 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "brand": "АсВВГнг(А)-LS",
      "override_reason": ""
     },
     {
@@ -95,8 +125,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
-     "brand": "АВВГнг(А)-LS",
+     "build": "multi",
+     "level": "6–9 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "brand": "АсВВГнг(А)-LS",
      "override_reason": ""
     },
     {
@@ -114,8 +149,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
-     "brand": "АВВГнг(А)-LS",
+     "build": "multi",
+     "level": "2–5 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "brand": "АсВВГнг(А)-LS",
      "override_reason": ""
     },
     {
@@ -133,8 +173,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
-     "brand": "АВВГнг(А)-LS",
+     "build": "multi",
+     "level": "6–9 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "brand": "АсВВГнг(А)-LS",
      "override_reason": ""
     },
     {
@@ -152,7 +197,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Подвал",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
@@ -170,7 +220,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Подвал",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
@@ -188,7 +243,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
@@ -206,7 +266,88 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Подвал",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    },
+    {
+     "id": "l1",
+     "name": "Лифт 1",
+     "load": {
+      "kind": "lift",
+      "qty": 1,
+      "unit_kw": 7.5,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "ABC",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 45.0,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "Технический этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    },
+    {
+     "id": "l2",
+     "name": "Лифт 2",
+     "load": {
+      "kind": "lift",
+      "qty": 1,
+      "unit_kw": 7.5,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "ABC",
+     "section": 2,
+     "reserved": false,
+     "route": [
+      {
+       "way": "tray",
+       "length_m": 45.0,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "Технический этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -215,9 +356,14 @@
   {
    "id": "odn",
    "name": "ЩС-ОДН",
+   "role": "board",
+   "grouped": 4,
+   "meter": true,
+   "tenant": false,
+   "enclosure": "ЩМП, IP31",
    "lines": [
     {
-     "id": "l1",
+     "id": "l3",
      "name": "Освещение лестничных клеток",
      "load": {
       "kind": "light",
@@ -231,9 +377,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "A",
+     "phase": "C",
      "section": 1,
      "reserved": false,
      "route": [
@@ -244,11 +392,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l2",
+     "id": "l4",
      "name": "Освещение коридоров 2–5 этажей",
      "load": {
       "kind": "light",
@@ -262,7 +415,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -281,11 +436,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "2–5 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l3",
+     "id": "l5",
      "name": "Освещение коридоров 6–9 этажей",
      "load": {
       "kind": "light",
@@ -299,9 +459,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "C",
+     "phase": "A",
      "section": 1,
      "reserved": false,
      "route": [
@@ -318,11 +480,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "6–9 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l4",
+     "id": "l6",
      "name": "Освещение технических помещений",
      "load": {
       "kind": "light",
@@ -336,9 +503,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "A",
+     "phase": "B",
      "section": 1,
      "reserved": false,
      "route": [
@@ -349,11 +518,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Подвал",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l5",
+     "id": "l7",
      "name": "Наружное освещение входов",
      "load": {
       "kind": "light",
@@ -367,9 +541,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "C",
+     "phase": "A",
      "section": 1,
      "reserved": false,
      "route": [
@@ -380,11 +556,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "photo",
+     "control_m": 25.0,
      "override_reason": ""
     },
     {
-     "id": "l6",
+     "id": "l8",
      "name": "Розетки мест общего пользования",
      "load": {
       "kind": "socket",
@@ -398,9 +579,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "B",
+     "phase": "C",
      "section": 1,
      "reserved": false,
      "route": [
@@ -411,11 +594,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l7",
+     "id": "l9",
      "name": "Уборочные машины",
      "load": {
       "kind": "cleaning",
@@ -429,9 +617,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "C",
+     "phase": "A",
      "section": 1,
      "reserved": false,
      "route": [
@@ -442,11 +632,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l8",
+     "id": "l10",
      "name": "Домофоны и СКУД",
      "load": {
       "kind": "other",
@@ -461,7 +656,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -474,7 +671,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
@@ -492,7 +694,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Технический этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -501,9 +708,14 @@
   {
    "id": "vent",
    "name": "ЩВ",
+   "role": "board",
+   "grouped": 3,
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
-     "id": "l9",
+     "id": "l11",
      "name": "Вытяжной вентилятор В1",
      "load": {
       "kind": "motor",
@@ -517,7 +729,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": true
+      "off_in_fire": true,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -530,11 +744,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l10",
+     "id": "l12",
      "name": "Вытяжной вентилятор В2",
      "load": {
       "kind": "motor",
@@ -548,7 +767,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": true
+      "off_in_fire": true,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -561,11 +782,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l11",
+     "id": "l13",
      "name": "Обогрев водосточных воронок",
      "load": {
       "kind": "heat",
@@ -579,9 +805,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "B",
+     "phase": "C",
      "section": 1,
      "reserved": false,
      "route": [
@@ -592,7 +820,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -601,9 +834,14 @@
   {
    "id": "itp",
    "name": "ЩС-ИТП",
+   "role": "board",
+   "grouped": 3,
+   "meter": true,
+   "tenant": false,
+   "enclosure": "IP54",
    "lines": [
     {
-     "id": "l12",
+     "id": "l14",
      "name": "Насос отопления, рабочий",
      "load": {
       "kind": "motor",
@@ -617,7 +855,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -630,11 +870,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l13",
+     "id": "l15",
      "name": "Насос отопления, резервный",
      "load": {
       "kind": "motor",
@@ -648,7 +893,9 @@
       "stove": "electric",
       "reserve": true,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -661,11 +908,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l14",
+     "id": "l16",
      "name": "Насос ГВС циркуляционный",
      "load": {
       "kind": "motor",
@@ -679,9 +931,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "A",
+     "phase": "C",
      "section": 1,
      "reserved": false,
      "route": [
@@ -692,11 +946,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l15",
+     "id": "l17",
      "name": "Насос подпитки",
      "load": {
       "kind": "motor",
@@ -710,9 +969,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "B",
+     "phase": "A",
      "section": 1,
      "reserved": false,
      "route": [
@@ -723,14 +984,19 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
      "id": "f_auto",
      "name": "Питание шкафа автоматики",
      "board_id": "auto",
-     "phase": "C",
+     "phase": "B",
      "section": 1,
      "reserved": false,
      "route": [
@@ -741,7 +1007,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -750,9 +1021,14 @@
   {
    "id": "auto",
    "name": "ЩА-ИТП",
+   "role": "board",
+   "grouped": 2,
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
-     "id": "l16",
+     "id": "l18",
      "name": "Контроллер и датчики",
      "load": {
       "kind": "other",
@@ -767,7 +1043,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -780,11 +1058,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l17",
+     "id": "l19",
      "name": "Электроприводы клапанов",
      "load": {
       "kind": "motor",
@@ -798,7 +1081,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -811,7 +1096,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -820,6 +1110,11 @@
   {
    "id": "shop",
    "name": "ЩСКП",
+   "role": "board",
+   "grouped": 3,
+   "meter": true,
+   "tenant": true,
+   "enclosure": "",
    "lines": [
     {
      "id": "f_light",
@@ -836,11 +1131,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l18",
+     "id": "l20",
      "name": "Торговое оборудование",
      "load": {
       "kind": "other",
@@ -854,7 +1154,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -867,11 +1169,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l19",
+     "id": "l21",
      "name": "Кондиционер",
      "load": {
       "kind": "motor",
@@ -885,7 +1192,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": true
+      "off_in_fire": true,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -898,11 +1207,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l20",
+     "id": "l22",
      "name": "Тепловая завеса",
      "load": {
       "kind": "heat",
@@ -916,7 +1230,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -929,11 +1245,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l21",
+     "id": "l23",
      "name": "Розетки кассовой зоны",
      "load": {
       "kind": "socket",
@@ -947,7 +1268,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -960,7 +1283,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -969,9 +1297,14 @@
   {
    "id": "light",
    "name": "ЩО",
+   "role": "board",
+   "grouped": 4,
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
-     "id": "l22",
+     "id": "l24",
      "name": "Освещение торгового зала, ряд 1",
      "load": {
       "kind": "light",
@@ -985,9 +1318,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "A",
+     "phase": "C",
      "section": 1,
      "reserved": false,
      "route": [
@@ -998,11 +1333,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l23",
+     "id": "l25",
      "name": "Освещение торгового зала, ряд 2",
      "load": {
       "kind": "light",
@@ -1016,7 +1356,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -1029,11 +1371,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l24",
+     "id": "l26",
      "name": "Освещение подсобных помещений",
      "load": {
       "kind": "light",
@@ -1047,9 +1394,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "C",
+     "phase": "A",
      "section": 1,
      "reserved": false,
      "route": [
@@ -1060,11 +1409,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l25",
+     "id": "l27",
      "name": "Освещение витрин",
      "load": {
       "kind": "light",
@@ -1078,9 +1432,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "C",
+     "phase": "A",
      "section": 1,
      "reserved": false,
      "route": [
@@ -1091,7 +1447,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -1100,40 +1461,14 @@
   {
    "id": "pespz",
    "name": "ПЭСПЗ",
+   "role": "fire",
+   "grouped": 4,
+   "meter": true,
+   "tenant": false,
+   "enclosure": "красный корпус, IP31",
    "lines": [
     {
-     "id": "l26",
-     "name": "Лифт",
-     "load": {
-      "kind": "lift",
-      "qty": 2,
-      "unit_kw": 7.5,
-      "on_shaft": false,
-      "efficiency": 1.0,
-      "start_ratio": 7.0,
-      "demand_reason": "",
-      "coincidence": 1.0,
-      "stove": "electric",
-      "reserve": false,
-      "fire_safety": false,
-      "off_in_fire": false
-     },
-     "phase": "ABC",
-     "section": 1,
-     "reserved": false,
-     "route": [
-      {
-       "way": "tray",
-       "length_m": 45.0,
-       "note": ""
-      }
-     ],
-     "ambient_c": 25,
-     "grouped": 1,
-     "override_reason": ""
-    },
-    {
-     "id": "l27",
+     "id": "l28",
      "name": "Аварийное освещение лестниц",
      "load": {
       "kind": "emergency",
@@ -1147,9 +1482,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "A",
+     "phase": "B",
      "section": 1,
      "reserved": false,
      "route": [
@@ -1160,11 +1497,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l28",
+     "id": "l29",
      "name": "Аварийное освещение коридоров",
      "load": {
       "kind": "emergency",
@@ -1178,9 +1520,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "B",
+     "phase": "C",
      "section": 1,
      "reserved": false,
      "route": [
@@ -1191,11 +1535,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "2–5 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l29",
+     "id": "l30",
      "name": "Указатели «Выход»",
      "load": {
       "kind": "emergency",
@@ -1209,9 +1558,11 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
-     "phase": "C",
+     "phase": "B",
      "section": 1,
      "reserved": false,
      "route": [
@@ -1222,11 +1573,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l30",
+     "id": "l31",
      "name": "Пожарная сигнализация",
      "load": {
       "kind": "other",
@@ -1241,7 +1597,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": true,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1254,11 +1612,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "1 этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l31",
+     "id": "l32",
      "name": "Дымоудаление ВД1",
      "load": {
       "kind": "fire",
@@ -1272,7 +1635,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -1285,11 +1650,16 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Технический этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     },
     {
-     "id": "l32",
+     "id": "l33",
      "name": "Подпор воздуха ПД1",
      "load": {
       "kind": "fire",
@@ -1303,7 +1673,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "ABC",
      "section": 1,
@@ -1316,7 +1688,12 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "level": "Технический этаж",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "override_reason": ""
     }
    ],
@@ -1325,6 +1702,10 @@
   {
    "id": "floor1",
    "name": "Стояк 1, этажи 2–5",
+   "role": "board",
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
      "id": "kv1",
@@ -1341,7 +1722,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1355,7 +1738,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1374,7 +1763,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -1388,7 +1779,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1407,7 +1804,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -1421,7 +1820,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1440,7 +1845,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1454,7 +1861,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     }
@@ -1489,6 +1902,10 @@
   {
    "id": "floor2",
    "name": "Стояк 2, этажи 6–9",
+   "role": "board",
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
      "id": "kv5",
@@ -1505,7 +1922,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1519,7 +1938,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1538,7 +1963,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -1552,7 +1979,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1571,7 +2004,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -1585,7 +2020,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1604,7 +2045,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1618,7 +2061,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     }
@@ -1653,6 +2102,10 @@
   {
    "id": "floor3",
    "name": "Стояк 3, этажи 2–5",
+   "role": "board",
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
      "id": "kv9",
@@ -1669,7 +2122,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1683,7 +2138,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1702,7 +2163,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -1716,7 +2179,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1735,7 +2204,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -1749,7 +2220,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1768,7 +2245,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1782,7 +2261,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     }
@@ -1817,6 +2302,10 @@
   {
    "id": "floor4",
    "name": "Стояк 4, этажи 6–9",
+   "role": "board",
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
    "lines": [
     {
      "id": "kv13",
@@ -1833,7 +2322,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1847,7 +2338,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1866,7 +2363,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "B",
      "section": 1,
@@ -1880,7 +2379,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1899,7 +2404,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "C",
      "section": 1,
@@ -1913,7 +2420,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     },
@@ -1932,7 +2445,9 @@
       "stove": "electric",
       "reserve": false,
       "fire_safety": false,
-      "off_in_fire": false
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
      },
      "phase": "A",
      "section": 1,
@@ -1946,7 +2461,13 @@
       }
      ],
      "ambient_c": 25,
-     "grouped": 1,
+     "build": "multi",
+     "panel_id": "panel1",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
      "arc": true,
      "override_reason": ""
     }
@@ -1977,6 +2498,224 @@
      "first_flat": 61
     }
    ]
+  },
+  {
+   "id": "panel1",
+   "name": "ЩК",
+   "role": "flat",
+   "meter": false,
+   "tenant": false,
+   "enclosure": "",
+   "lines": [
+    {
+     "id": "kg1",
+     "name": "Освещение",
+     "load": {
+      "kind": "light",
+      "qty": 1,
+      "unit_kw": 0.4,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 20.0,
+       "diameter_mm": 20,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    },
+    {
+     "id": "kg2",
+     "name": "Розетки жилых комнат",
+     "load": {
+      "kind": "socket",
+      "qty": 1,
+      "unit_kw": 2.2,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 20.0,
+       "diameter_mm": 20,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    },
+    {
+     "id": "kg3",
+     "name": "Розетки кухни и коридора",
+     "load": {
+      "kind": "socket",
+      "qty": 1,
+      "unit_kw": 2.2,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 15.0,
+       "diameter_mm": 20,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    },
+    {
+     "id": "kg4",
+     "name": "Розетки ванной, стиральная машина",
+     "load": {
+      "kind": "socket",
+      "qty": 1,
+      "unit_kw": 2.2,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 20,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    },
+    {
+     "id": "kg5",
+     "name": "Электроплита",
+     "load": {
+      "kind": "cooker",
+      "qty": 1,
+      "unit_kw": 7.0,
+      "on_shaft": false,
+      "efficiency": 1.0,
+      "start_ratio": 7.0,
+      "demand_reason": "",
+      "coincidence": 1.0,
+      "stove": "electric",
+      "reserve": false,
+      "fire_safety": false,
+      "off_in_fire": false,
+      "safety_system": false,
+      "overload_known": false
+     },
+     "phase": "A",
+     "section": 1,
+     "reserved": false,
+     "route": [
+      {
+       "way": "pvc",
+       "length_m": 10.0,
+       "diameter_mm": 25,
+       "note": ""
+      }
+     ],
+     "ambient_c": 25,
+     "build": "multi",
+     "level": "",
+     "position": "",
+     "origin": "",
+     "control": "",
+     "control_m": 0.0,
+     "override_reason": ""
+    }
+   ],
+   "floors": []
+  }
+ ],
+ "extras": [
+  {
+   "group": "Материалы",
+   "name": "Лоток перфорированный 200×50",
+   "mark": "",
+   "code": "",
+   "maker": "",
+   "unit": "м",
+   "qty": 60.0,
+   "note": "по планам"
   }
  ]
 }

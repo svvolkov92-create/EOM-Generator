@@ -36,6 +36,37 @@ def _breaker() -> list[Part]:
     return [Segment(0, 0, 0, 4, NORMAL), Segment(0, 4, -3.2, 10.2, NORMAL), Segment(0, 11, 0, DEVICE_HEIGHT, NORMAL), *trip, *cross]
 
 
+def _contactor() -> list[Part]:
+    """Контакт контактора: высота 8 мм, база — нижний вывод."""
+    half = [(1.2 * math.cos(math.pi * i / 6 + math.pi / 2), 6.2 + 1.2 * math.sin(math.pi * i / 6 + math.pi / 2)) for i in range(7)]
+    return [Segment(0, 0, 0, 1.5, NORMAL), Segment(0, 1.5, -2.6, 5.4, NORMAL), Segment(0, 6.2, 0, 8, NORMAL), *_polyline(half, NORMAL)]
+
+
+def _changeover() -> list[Part]:
+    """Переключатель вводов: общий вывод внизу, слева и справа — два ввода, замкнут левый."""
+    return [
+        Segment(0, 0, 0, 3, NORMAL),
+        Segment(0, 3, -4, 9.5, NORMAL),
+        Segment(-4, 9.5, -4, 14, NORMAL),
+        Segment(4, 9.5, 4, 14, NORMAL),
+        Circle(0, 3, 0.7, NORMAL),
+        Circle(-4, 9.5, 0.7, NORMAL),
+        Circle(4, 9.5, 0.7, NORMAL),
+    ]
+
+
+def _arrester() -> list[Part]:
+    """Предохранитель и УЗИП с выводом на PE: база — верх, высота 24 мм."""
+    return [
+        Segment(0, 0, 0, -3, NORMAL),
+        *_rectangle(-1.3, -9, 2.6, 6),
+        Segment(0, -3, 0, -12, THIN),
+        *_rectangle(-2, -20, 4, 8),
+        Segment(-3, -19, 3, -13, NORMAL),
+        Segment(0, -20, 0, -24, NORMAL),
+    ]
+
+
 def _lamp() -> list[Part]:
     d = 3.2 * math.sqrt(0.5)
     return [Circle(0, -3.2, 3.2, NORMAL), Segment(-d, -3.2 - d, d, -3.2 + d), Segment(-d, -3.2 + d, d, -3.2 - d)]
@@ -53,6 +84,9 @@ def _heater() -> list[Part]:
 SYMBOLS: dict[str, list[Part]] = {
     "BREAKER": _breaker(),
     "SWITCH": [*_contact(4), Segment(-1.3, DEVICE_HEIGHT - 3, 1.3, DEVICE_HEIGHT - 3, NORMAL), Circle(0, DEVICE_HEIGHT - 3.7, 0.7, NORMAL)],
+    "CONTACTOR": _contactor(),
+    "CHANGEOVER": _changeover(),
+    "SPD": _arrester(),
     "RCD": _ellipse(0, 0, 3.2, 1.2),
     "METER": [*_rectangle(-4, 0, 8, 8), Segment(-4, 6, 4, 6), Label("Wh", 0, 1.8, 3, "middle")],
     "ATS": [*_rectangle(-6, 0, 12, 6), Label("АВР", 0, 1.6, 3, "middle")],

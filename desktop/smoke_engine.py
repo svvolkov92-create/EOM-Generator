@@ -30,9 +30,11 @@ with tempfile.TemporaryDirectory() as folder:
     path = str(Path(folder) / "Проверка.eom")
     call("save", project=project, path=path)
     assert call("open", path=path) == project
-    written = call("export", project=project, folder=folder, kinds=["dxf", "xlsx", "docx"])["files"]
-    assert len(written) == 3
+    written = call("export", project=project, folder=folder, kinds=["dxf", "pdf", "xlsx", "docx"])["files"]
+    assert len(written) == 4
     assert all(Path(f).stat().st_size > 1000 for f in written)
+    template = call("import_template", project=project, folder=folder)["path"]
+    assert call("import_loads", project=project, path=template, source="ОВ")["rows"] == []
 process.stdin.close()
 assert process.wait(timeout=10) == 0
 print("Модуль работает: расчёт, схемы, документы")

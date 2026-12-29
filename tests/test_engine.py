@@ -49,7 +49,7 @@ def test_bad_project_names_the_field(engine, example):
     example["boards"][0]["lines"][0]["route"][0]["length_m"] = -5
     answer = call(engine, "calculate", project=example)
     assert answer["kind"] == "data"
-    assert "length_m" in answer["error"]
+    assert answer["error"] == "ВРУ, Питающая линия квартир, стояк 1, этажи 2–5, длина: не меньше 0"
 
 
 def test_save_and_open_round_trip(engine, example, tmp_path):
@@ -135,7 +135,7 @@ def test_first_version_file_and_recovery_copy_open(engine, tmp_path):
     path = tmp_path / "старый.eom"
     path.write_text(json.dumps(OLD), encoding="utf-8")
     opened = call(engine, "open", path=str(path))["result"]
-    assert opened["schema_version"] == 2
+    assert opened["schema_version"] == 3
     assert opened["boards"][0]["lines"][0]["route"][0]["way"] == "wall"
     assert call(engine, "restore", project=OLD)["result"] == opened
 

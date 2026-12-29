@@ -24,13 +24,21 @@ def feed(board_id: str, length: float = 20, **extra: Any) -> dict[str, Any]:
     return {"id": f"f_{board_id}", "name": f"Питание {board_id}", "board_id": board_id, "route": route(length), **extra}
 
 
-def project(boards: dict[str, list[dict[str, Any]]], *, source: dict[str, Any] | None = None, info: dict[str, Any] | None = None, **settings: Any) -> Project:
+def project(
+    boards: dict[str, list[dict[str, Any]]],
+    *,
+    source: dict[str, Any] | None = None,
+    info: dict[str, Any] | None = None,
+    extra: dict[str, dict[str, Any]] | None = None,
+    **settings: Any,
+) -> Project:
+    """extra — признаки щитов: {"p": {"role": "fire"}}."""
     return Project.model_validate(
         {
             "source": source or KNOWN,
             "info": info or {},
             "settings": settings,
-            "boards": [{"id": key, "name": key, "lines": lines} for key, lines in boards.items()],
+            "boards": [{"id": key, "name": key, "lines": lines, **(extra or {}).get(key, {})} for key, lines in boards.items()],
         }
     )
 
@@ -48,4 +56,11 @@ LINE_FIELDS = {
     "cable_mm2",
     "override_reason",
     "route",
+    "build",
+    "panel_id",
+    "level",
+    "position",
+    "origin",
+    "control",
+    "control_m",
 }

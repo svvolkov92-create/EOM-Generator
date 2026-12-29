@@ -1,7 +1,9 @@
 // Сборка экрана и обработка событий.
 import {
   addBoard,
+  addExtra,
   addLine,
+  addPanel,
   attempt,
   balance,
   copy,
@@ -13,15 +15,19 @@ import {
   openFile,
   paste,
   release,
+  removeExtra,
   removeLine,
+  removePanel,
   repeat,
   resetChoice,
   save,
+  saveOffice,
   selectedBoard,
+  setBuild,
   setKind,
   start,
 } from './actions.js';
-import {autoSelect, editLine, floorForm, moveTo, removeAsked} from './dialogs.js';
+import {autoSelect, editLine, floorForm, importLoads, moveTo, removeAsked} from './dialogs.js';
 import {$, h, redraw, svgNode, toast} from './dom.js';
 import './drag.js';
 import {openEditor} from './editor.js';
@@ -62,7 +68,7 @@ function navigation() {
     return [
       h(
         'div',
-        {class: 'nt', data: {drop: board.id, menu: feeder ?? '', ...(feeder && {drag: feeder})}, draggable: Boolean(feeder)},
+        {class: 'nt', data: {drop: board.id, menu: feeder ?? board.id, ...(feeder && {drag: feeder})}, draggable: Boolean(feeder)},
         Array.from({length: depth}, () => h('i', {class: 'gd'})),
         h(
           'button',
@@ -87,6 +93,9 @@ function navigation() {
     item('tree', 'Структура объекта'),
     title('Щиты'),
     row(root(), 0),
+    title('Квартирные щиты'),
+    state.project.boards.filter(b => b.role === 'flat').map(b => row(b, 0)),
+    h('button', {class: 'add', data: {act: 'addPanel'}}, 'Добавить квартирный щит'),
     title('Результат'),
     item('loads', 'Расчёт нагрузок'),
     item('faults', 'Токи КЗ и защита'),
@@ -183,9 +192,15 @@ subscribe(what => {
 
 const VALUES = {
   text: node => node.value,
+  lines: node =>
+    node.value
+      .split('\n')
+      .map(x => x.trim())
+      .filter(Boolean),
   choice: node => node.value,
   integer: node => Number(node.value),
   flag: node => node.checked,
+  optional: node => node.value || null,
   rule: node => ({yes: true, no: false})[node.value] ?? null,
   number: node => {
     const value = parse(node.value);
@@ -235,13 +250,14 @@ function ownDemand(id, value) {
 
 document.addEventListener('input', event => {
   const node = event.target;
-  if (node.tagName === 'INPUT' && node.type !== 'checkbox') edited(node);
+  if (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && node.type !== 'checkbox')) edited(node);
 });
 
 document.addEventListener('change', event => {
   const node = event.target;
   if (node.dataset.move) return moveLine(node.dataset.move, node.value);
   if (node.dataset.setKind) return setKind(node.dataset.setKind, node.value);
+  if (node.dataset.build) return setBuild(node.dataset.build, node.value);
   if (node.dataset.source) return switchSource(node.value);
   if (node.tagName === 'SELECT' || node.type === 'checkbox') return edited(node);
   return undefined;
@@ -278,6 +294,15 @@ function boardMenu(id, event) {
   const line = feeder?.line;
   const inFloor = board.floors.length > 0;
   const {clipboard} = state;
+  if (board.role === 'flat') {
+    return [
+      ['Войти в щит', () => enter(id), 'main'],
+      ['Добавить линию', () => addLine(id)],
+      ['Вставить сюда', () => paste(id), clipboard?.line.load && clipboard.line.load.kind !== 'flats' ? '' : 'off'],
+      null,
+      ['Удалить квартирный щит', () => removePanel(id), 'danger'],
+    ];
+  }
   const own = feeder?.board === root() ? line.section : 0;
   return [
     ['Войти в щит', () => enter(id), 'main'],
@@ -288,6 +313,7 @@ function boardMenu(id, event) {
     [inFloor ? 'Добавить квартиру' : 'Добавить линию', () => addLine(id)],
     !inFloor && ['Добавить щит внутрь', () => addBoard(id)],
     !inFloor && ['Этажные щиты по анкете…', () => floorForm(id)],
+    !inFloor && ['Загрузить нагрузки из Excel…', () => importLoads()],
     null,
     line && ['Копировать', () => copy(line.id)],
     ['Вставить сюда', () => paste(id), clipboard && !(inFloor && clipboard.line.board_id) ? '' : 'off'],
@@ -323,10 +349,11 @@ function lineMenu(line, event) {
   ];
 }
 
-/** id — линия; пустая строка — щит, на экране которого щёлкнули. */
+/** id — линия или щит; пустая строка — щит, на экране которого щёлкнули. */
 function showMenu(id, event) {
   const line = id && lineOf(id);
-  const board = line ? line.board_id : state.page === 'board' && !event.target.closest('#nav') ? state.board : root().id;
+  const own = id && !line && boardOf(id)?.id; // щит без питающей линии: ВРУ и квартирный
+  const board = line ? line.board_id : own || (state.page === 'board' && !event.target.closest('#nav') ? state.board : root().id);
   if (line) selectLine(line.id);
   const items = board ? boardMenu(board, event) : lineMenu(line, event);
   const title = board ? boardOf(board).name : line.name;
@@ -362,7 +389,11 @@ const ACTIONS = {
   balance: () => balance(),
   addLine: () => addLine(),
   addBoard: () => addBoard(state.page === 'tree' ? selectedBoard() : state.board),
-  removeBoard: () => removeAsked(feeders().get(state.board).line.id),
+  addPanel,
+  addExtra,
+  saveOffice,
+  importLoads: () => importLoads(),
+  removeBoard: () => (boardOf(state.board).role === 'flat' ? removePanel(state.board) : removeAsked(feeders().get(state.board).line.id)),
   autoSelect: () => autoSelect(state.line),
   floors: () => floorForm(state.page === 'tree' ? root().id : state.board),
   fold: foldAll,
@@ -380,6 +411,7 @@ const CLICKS = {
   },
   copy: repeat,
   remove: removeLine,
+  removeExtra,
   auto: id => resetChoice(id),
   fold: id => {
     if (!state.folded.delete(id)) state.folded.add(id);

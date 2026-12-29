@@ -1197,3 +1197,63 @@ dialog .da {
 #float.edit {
   max-height: min(440px, calc(100vh - 16px));
 }
+
+.traits {
+  align-items: center;
+}
+.tr1 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.tr1 .inp {
+  width: 150px;
+}
+.tr1 .inp.n {
+  width: 76px;
+  text-align: right;
+}
+.inp.ask {
+  border: 1px dashed var(--wrn);
+}
+td .inp.lv {
+  width: 110px;
+}
+nav .add {
+  color: var(--mut);
+  font-size: 13px;
+}
+textarea.inp {
+  height: auto;
+  padding: 6px;
+  resize: vertical;
+}
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 22px;
+}
+.extras td .inp {
+  width: 100%;
+  min-width: 60px;
+}
+.preview {
+  max-height: 46vh;
+  overflow: auto;
+}
+.dlgb0 {
+  display: grid;
+  gap: 8px;
+}
+.st-error td {
+  color: var(--err);
+}
+.st-same td {
+  color: var(--mut);
+}
+
+.f textarea.inp {
+  height: 118px;
+  font: inherit;
+}

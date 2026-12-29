@@ -28,6 +28,10 @@ const FILTER = [{name: 'Проект ЭОМ', extensions: ['eom']}];
 
 export const pickFile = () => (tauri ? tauri.dialog.open({filters: FILTER, multiple: false}) : typed('Полный путь к проекту .eom'));
 
+const TABLE = [{name: 'Таблица Excel', extensions: ['xlsx']}];
+
+export const pickTable = () => (tauri ? tauri.dialog.open({filters: TABLE, multiple: false}) : typed('Полный путь к таблице .xlsx'));
+
 export const pickTarget = name =>
   tauri ? tauri.dialog.save({filters: FILTER, defaultPath: `${name}.eom`}) : typed('Куда сохранить, полный путь .eom');
 

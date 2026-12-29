@@ -19,16 +19,16 @@ from eom_core.checks import Issue, Level, check
 from eom_core.floors import FloorForm, generate
 from eom_core.loads import Demand
 from eom_core.migrate import migrate
-from eom_core.model import Project
+from eom_core.model import SECTIONS, Project
 from eom_core.protocol import Step
 from eom_core.selection import Offer, offers
 from eom_core.tables import table
-from eom_docs import album, dxf, report, svg, tables, xlsx
+from eom_docs import album, dxf, pdf, report, svg, tables, xlsx
 from eom_docs.sheet import Sheet
 
-from . import files
+from . import files, intake
 
-DOCUMENTS = {"dxf": "Схемы", "xlsx": "Таблицы", "docx": "Расчёт"}
+DOCUMENTS = {"dxf": "Схемы", "pdf": "Схемы", "xlsx": "Таблицы", "docx": "Расчёт"}
 
 
 class Refusal(Exception):
@@ -50,6 +50,8 @@ class Engine:
             "open": self.open,
             "save": self.save,
             "export": self.export,
+            "import_template": self.import_template,
+            "import_loads": self.import_loads,
         }
         self._sheets: dict[str, Sheet] = {}
 
@@ -63,7 +65,7 @@ class Engine:
         try:
             return {"id": number, "ok": True, "result": command(**request.get("args", {}))}
         except ValidationError as exc:
-            return _failure(number, "data", files.describe(exc))
+            return _failure(number, "data", files.describe(exc, request.get("args", {}).get("project")))
         except (Refusal, files.FileProblem) as exc:
             return _failure(number, "refusal", str(exc))
         except Exception:
@@ -101,7 +103,8 @@ class Engine:
         ways = {k: v for k, v in table("cables_50571")["ways"].items() if isinstance(v, dict)}
         return {
             "brands": table("cables_22483")["brands"],
-            "breakers": [{"series": b["series"], "icu_ka": b["icu_ka"], "rated": b["rated"]} for b in table("devices")["breakers"]],
+            "breakers": [{"series": b["series"], "icu_ka": b["icu_ka"], "rated": b["rated"]} for b in table("devices")["breakers"] if not b.get("magnetic")],
+            "sections": list(SECTIONS),
             "ways": [{"id": key, "title": way["title"], "pipe": way["pipe"]} for key, way in ways.items()],
         }
 
@@ -168,11 +171,28 @@ class Engine:
         written = [str(self._write(kind, result, issues, target / f"{name} {DOCUMENTS[kind]}.{kind}", bool(errors))) for kind in DOCUMENTS if kind in kinds]
         return {"files": written, "draft": bool(errors)}
 
+    def import_template(self, project: dict[str, Any], folder: str) -> dict[str, Any]:
+        model = _model(project)
+        target = files.folder(folder) / "Шаблон нагрузок.xlsx"
+        if target.exists():
+            raise Refusal("В этой папке уже есть «Шаблон нагрузок.xlsx». Он мог быть заполнен, поэтому не заменён: выберите другую папку.")
+        return {"path": str(files.replace(target, lambda p: intake.template(model, p)))}
+
+    def import_loads(self, project: dict[str, Any], path: str, source: str, create_boards: bool = False, drop_missing: bool = False) -> dict[str, Any]:
+        """Сравнение файла с проектом. Проект не меняется: возвращается новый, а решает инженер."""
+        name = source.strip()
+        if not name or ":" in name or len(name) > 40:
+            raise Refusal("Назовите раздел коротко и без двоеточия: ОВ, ВК, ТХ.")
+        model = _model(project)
+        made = intake.plan(model, intake.read(path), name, Path(path).name[:100], date.today(), create_boards=create_boards, drop_missing=drop_missing)
+        return {"project": _dump(made.project), "rows": made.rows, "removed": made.removed, "boards": made.boards}
+
     def _write(self, kind: str, result: Result, issues: list[Issue], path: Path, draft: bool) -> Path:
         today = date.today()
         info = result.project.info
         writers: dict[str, Callable[[Path], None]] = {
             "dxf": lambda p: dxf.write(album.build(result, today, draft=draft), p),
+            "pdf": lambda p: _pdf(result, today, draft, p),
             "xlsx": lambda p: xlsx.write(tables.build(result), p, ("ЧЕРНОВИК. " if draft else "") + (info.code or info.name)),
             "docx": lambda p: report.write(result, issues, p, today),
         }
@@ -184,6 +204,14 @@ class Engine:
 
 def _failure(number: object, kind: str, error: str) -> dict[str, Any]:
     return {"id": number, "ok": False, "kind": kind, "error": error}
+
+
+def _pdf(result: Result, today: date, draft: bool, path: Path) -> None:
+    info = result.project.info
+    try:
+        pdf.write(album.build(result, today, draft=draft), path, f"{info.code} {info.name}".strip())
+    except pdf.NoFont as exc:
+        raise Refusal("PDF не записан: в системе нет шрифта с кириллицей. Установите ISOCPEUR или Arial.") from exc
 
 
 def _model(data: object) -> Project:

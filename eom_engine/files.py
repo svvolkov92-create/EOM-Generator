@@ -10,12 +10,15 @@ import json
 import os
 import tempfile
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
 from eom_core.migrate import migrate
 from eom_core.model import Project
+from eom_core.protocol import num
 
 PROJECT_SUFFIX = ".eom"
 MAX_PROJECT_BYTES = 20 * 1024 * 1024
@@ -85,12 +88,122 @@ def replace(target: Path, write: Callable[[Path], object]) -> Path:
     return target
 
 
-def describe(error: ValidationError) -> str:
-    """Первая ошибка проверки словами: где и что не так."""
+FIELDS = {
+    "name": "название",
+    "qty": "количество",
+    "unit_kw": "мощность одного",
+    "length_m": "длина",
+    "moment_length_m": "приведённая длина",
+    "diameter_mm": "диаметр трубы",
+    "cos": "cos φ",
+    "start_ratio": "кратность пуска",
+    "efficiency": "КПД",
+    "demand": "свой Кс",
+    "coincidence": "участие в максимуме",
+    "ambient_c": "температура",
+    "grouped": "кабелей рядом",
+    "device_a": "номинал автомата",
+    "cable_mm2": "сечение",
+    "control_m": "кабель до датчика",
+    "offset_m": "расстояние от нижнего щита",
+    "first_flat": "номер первой квартиры",
+    "p_kw": "расчётная мощность",
+    "floors": "этажей",
+    "levels": "этажи и отметки",
+    "allowed_kw": "разрешённая мощность",
+    "ik3_ka": "трёхфазный ток КЗ",
+    "ik1_ka": "однофазный ток КЗ",
+    "origin": "источник",
+    "power_kva": "мощность трансформатора",
+    "uk_percent": "напряжение КЗ",
+    "loss_kw": "потери КЗ",
+    "cable_m": "кабель до ВРУ",
+    "cable_parallel": "кабелей параллельно",
+    "unit": "единица измерения",
+    "group": "раздел",
+    "k_flats": "kп.к",
+    "k_power": "коэффициент при силовой нагрузке",
+    "u_line": "линейное напряжение",
+    "u_phase": "фазное напряжение",
+    "feeder_du": "потери на питающие линии",
+    "flat_du": "запас потерь на сети квартир",
+    "hot_c": "температура жилы",
+    "arc_mohm": "сопротивление дуги",
+    "contact_mohm": "переходные контакты",
+    "step": "ступень номиналов",
+    "cable_spare": "запас кабеля",
+    "spare_slots": "резервные места",
+    "pipe_step_m": "шаг крепления труб",
+    "last_floor": "последний этаж",
+    "first_floor": "первый этаж",
+    "boards_per_floor": "щитов на этаже",
+    "flats_per_board": "квартир на щит",
+    "floors_per_riser": "этажей на одну линию",
+    "floor_height_m": "высота этажа",
+    "base_m": "до щита первого этажа",
+    "flat_line_m": "длина линии к квартире",
+    "flat_diameter_mm": "диаметр трубы",
+    "mask": "обозначение щита",
+    "light_mm2": "освещение не тоньше",
+    "socket_mm2": "розетки не тоньше",
+    "enclosure": "корпус",
+    "level": "этаж",
+    "position": "позиция",
+    "note": "примечание",
+    "reason": "причина",
+}
+REASONS = {
+    "missing": "не заполнено",
+    "string_too_short": "не заполнено",
+    "string_too_long": "длиннее {max_length} знаков",
+    "greater_than": "должно быть больше {gt}",
+    "greater_than_equal": "не меньше {ge}",
+    "less_than": "должно быть меньше {lt}",
+    "less_than_equal": "не больше {le}",
+    "int_from_float": "должно быть целым",
+    "int_parsing": "должно быть целым числом",
+    "int_type": "должно быть целым числом",
+    "float_type": "должно быть числом",
+    "float_parsing": "должно быть числом",
+    "finite_number": "должно быть обычным числом",
+    "too_long": "слишком много: не больше {max_length}",
+    "too_short": "нужно хотя бы {min_length}",
+    "extra_forbidden": "неизвестное поле",
+    "literal_error": "недопустимое значение",
+    "enum": "недопустимое значение",
+}
+
+
+def describe(error: ValidationError, data: Any = None) -> str:
+    """Первая ошибка словами: у какого щита, в какой линии, какое поле и что с ним не так."""
     first = error.errors(include_url=False, include_input=False)[0]
-    where = ".".join(str(x) for x in first["loc"])
-    message = str(first["msg"]).removeprefix("Value error, ")
-    return f"{where}: {message}" if where else message
+    reason = REASONS.get(first["type"])
+    limits = {k: num(float(v)) if isinstance(v, int | float) else v for k, v in first.get("ctx", {}).items()}
+    message = reason.format(**limits) if reason else str(first["msg"]).removeprefix("Value error, ")
+    path = [x for x in first["loc"] if x not in ("known", "transformer")]
+    where = _place(path, data)
+    names = [str(x) for x in path if isinstance(x, str) and x not in ("boards", "lines", "load", "route", "fixed", "info", "settings", "source")]
+    if names and names[-1] not in ("boards", "lines"):
+        where.append(FIELDS.get(names[-1], names[-1]))
+    return f"{', '.join(where)}: {message}" if where else message
+
+
+def _place(path: list[Any], data: Any) -> list[str]:
+    """Названия вместо номеров: «ЩС-ИТП», «Насос подпитки»."""
+    found = []
+    node = data
+    for key, following in pairwise([*path, None]):
+        try:
+            node = node[key]
+        except (KeyError, IndexError, TypeError):
+            node = None
+        if isinstance(following, int) and key in ("boards", "lines", "floors"):
+            try:
+                name = str(node[following]["name"]).strip()
+            except (KeyError, IndexError, TypeError):
+                name = ""
+            found.append(name or f"{'щит' if key != 'lines' else 'линия'} {following + 1}")
+    return found
 
 
 def safe_name(text: str) -> str:

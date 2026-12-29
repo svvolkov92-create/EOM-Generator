@@ -42,7 +42,7 @@ def write(result: Result, issues: Sequence[Issue], path: Path, today: date) -> N
                 [(s.title, s.formula, s.substitution, f"{num(s.value)} {s.unit}", s.source) for s in demand.steps],
             )
     doc.add_heading("Линии", 1)
-    for board in result.tree.ordered:
+    for board in (*result.tree.ordered, *result.tree.panels):
         for line in board.lines:
             _line(doc, result, result.lines[line.id])
     _norms(doc)

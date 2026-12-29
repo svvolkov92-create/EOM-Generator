@@ -3,7 +3,7 @@ import {h, options} from './dom.js';
 import {boardOptions} from './dialogs.js';
 import {routeText} from './editor.js';
 import {boardOf, isManual, lengthOf, lineOf, ownerOf, pathTo, root, state} from './state.js';
-import {num, STOVES, typed} from './words.js';
+import {BUILDS, CONTROLS, num, STOVES, typed} from './words.js';
 
 const row = (title, control) => h('div', {class: 'row'}, h('label', {}, title), control);
 const group = (title, ...items) => h('fieldset', {class: 'fs'}, h('legend', {}, title), items);
@@ -70,7 +70,17 @@ export function side() {
       row(routeText(line), h('button', {class: 'btn sm', data: {edit: 'route', line: line.id}}, 'Прокладка…')),
       number('moment_length_m', 'Приведённая длина, м', line.moment_length_m, true),
       number('ambient_c', 'Температура, °C', line.ambient_c),
-      number('grouped', 'Кабелей вместе', line.grouped),
+      number('grouped', 'Кабелей рядом, пусто — как у щита', line.grouped, true),
+      line.board_id &&
+        row(
+          'Чем выполнена',
+          h(
+            'select',
+            {class: 'inp', 'aria-label': 'Чем выполнена', data: {key: at('build').key, build: line.id}},
+            options(Object.entries(BUILDS), line.build),
+          ),
+        ),
+      level(line, at),
       !inFloor && flag('reserved', 'Два ввода через АВР', line.reserved),
       line.load && choice('arc', 'УЗДП', ARC, line.arc === null ? '' : line.arc ? 'yes' : 'no', 'rule'),
     ),
@@ -82,7 +92,9 @@ export function side() {
       ),
       line.fixed && h('p', {class: 'note'}, line.fixed.reason),
     ),
+    line.load?.kind === 'flats' && group('Квартира', panelChoice(line, at)),
     line.load && !inFloor && consumer(line, number, choice, flag, at),
+    line.load && !inFloor && line.load.kind !== 'flats' && task(line, at),
   ];
 }
 
@@ -107,6 +119,10 @@ function consumer(line, number, choice, flag, at) {
     flag('load.reserve', 'Резервный', l.reserve),
     flag('load.fire_safety', 'Работает при пожаре (СПЗ)', l.fire_safety),
     flag('load.off_in_fire', 'Отключается при пожаре', l.off_in_fire),
+    flag('load.safety_system', 'Система безопасности (СБС)', l.safety_system),
+    l.kind === 'fire' && flag('load.overload_known', 'Перегрузка известна, нужен тепловой расцепитель', l.overload_known),
+    ['light', 'emergency'].includes(l.kind) && choice('control', 'Управление', Object.entries(CONTROLS), line.control),
+    line.control && number('control_m', 'Кабель до датчика, м', line.control_m),
     l.kind !== 'flats' && [
       row(
         'Свой Кс',
@@ -124,6 +140,35 @@ function consumer(line, number, choice, flag, at) {
           h('input', {class: 'inp', value: l.demand_reason, 'aria-label': 'Причина', data: {...at('load.demand_reason'), kind: 'text'}}),
         ),
     ],
+  );
+}
+
+const plain = (title, value, at, props = {}) =>
+  row(title, h('input', {class: 'inp', value, maxlength: 200, 'aria-label': title, ...props, data: {...at, kind: 'text'}}));
+
+const level = (line, at) => plain('Этаж, отметка', line.level, at('level'), {list: 'levels'});
+
+function panelChoice(line, at) {
+  const panels = state.project.boards.filter(b => b.role === 'flat');
+  const pairs = [['', 'не показан'], ...panels.map(b => [b.id, b.name])];
+  return [
+    row(
+      'Квартирный щит',
+      h(
+        'select',
+        {class: 'inp', 'aria-label': 'Квартирный щит', data: {...at('panel_id'), kind: 'optional'}},
+        options(pairs, line.panel_id),
+      ),
+    ),
+    line.panel_id && h('button', {class: 'btn sm', data: {board: line.panel_id}}, 'Открыть щит'),
+  ];
+}
+
+function task(line, at) {
+  return group(
+    'Задание',
+    plain('Позиция', line.position, at('position')),
+    line.origin && h('p', {class: 'note'}, `Из файла: ${line.origin}`),
   );
 }
 

@@ -11,7 +11,7 @@ from .protocol import Step, num
 from .tables import interpolate, table
 from .tree import Leaf
 
-POWER_KINDS = frozenset({Kind.LIFT, Kind.MOTOR, Kind.HEAT, Kind.OTHER, Kind.FIRE})
+POWER_KINDS = frozenset({Kind.LIFT, Kind.MOTOR, Kind.HEAT, Kind.COOKER, Kind.OTHER, Kind.FIRE})
 LIGHT_KINDS = frozenset({Kind.LIGHT, Kind.EMERGENCY})
 TITLES = {
     Kind.FLATS: "Квартиры",
@@ -21,6 +21,7 @@ TITLES = {
     Kind.EMERGENCY: "Аварийное освещение",
     Kind.SOCKET: "Розетки",
     Kind.HEAT: "Электронагрев",
+    Kind.COOKER: "Электроплиты",
     Kind.CLEANING: "Уборочные механизмы",
     Kind.FIRE: "Противопожарные устройства",
     Kind.BUILTIN: "Встроенные помещения",
@@ -86,6 +87,7 @@ def power_factor(load: Load) -> float:
         Kind.SOCKET: "socket",
         Kind.CLEANING: "socket",
         Kind.HEAT: "heat",
+        Kind.COOKER: "heat",
     }
     return float(cos[names.get(load.kind, "other")])
 
@@ -261,7 +263,7 @@ def _add_power(total: _Sum, k_power: float) -> None:
         lambda x: _own(x, k_motor) * k_power,
         f"Кс = {num(k_motor)}, табл. 7.5, доля {num(share, 0)} %{note}",
     )
-    for kind in (Kind.HEAT, Kind.OTHER, Kind.FIRE):
+    for kind in (Kind.HEAT, Kind.COOKER, Kind.OTHER, Kind.FIRE):
         total.add(TITLES[kind], total.of(kind), lambda x: _own(x, 1.0) * k_power, f"Кс = 1 или задан инженером{note}")
     rows = total.rows[before:]
     if rows and k_power != 1:

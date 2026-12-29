@@ -17,7 +17,7 @@ def draw(result: Result) -> list[Sheet]:
     places = _layout(result)
     slots = max(x for x, _ in places.values()) + 1
     depth = max(level for _, level in places.values())
-    two = len({line.section for line in result.tree.root.lines if line.board_id}) > 1
+    two = len({_group(line) for line in result.tree.root.lines if line.board_id}) > 1
     gap = SECTION_GAP if two else 0.0
     need_w = slots * SLOT + MARGIN_X + 10
     need_h = MARGIN_TOP + gap + depth * LEVEL + BOX_H + STAMP[1] + 15
@@ -45,7 +45,7 @@ def draw(result: Result) -> list[Sheet]:
         xs = [at(child)[0] for _, child in children]
         sheet.line(x, y - BOX_H * scale, x, bus, NORMAL)
         if two and board is result.tree.root:
-            bus = _sections(sheet, [line.section for line, _ in children], xs, (x, bus), scale)
+            bus = _sections(sheet, [_group(line) for line, _ in children], xs, (x, bus), scale)
         else:
             sheet.line(min(x, *xs), bus, max(x, *xs), bus, THICK)
         for (line, child), child_x in zip(children, xs, strict=True):
@@ -74,7 +74,12 @@ def _layout(result: Result) -> dict[str, tuple[float, int]]:
 
 def _in_order(result: Result, board: Board) -> list[Line]:
     """Линии ВРУ сгруппированы по секциям, остальные — как в щите."""
-    return sorted(board.lines, key=lambda x: x.section) if board is result.tree.root else board.lines
+    return sorted(board.lines, key=_group) if board is result.tree.root else board.lines
+
+
+def _group(line: Line) -> int:
+    """Секция шин; 3 — через АВР от обоих вводов."""
+    return 3 if line.reserved else line.section
 
 
 def _sections(sheet: Sheet, numbers: list[int], xs: list[float], top: tuple[float, float], k: float) -> float:
@@ -88,6 +93,8 @@ def _sections(sheet: Sheet, numbers: list[int], xs: list[float], top: tuple[floa
         middles.append((left + right) / 2)
         sheet.line(left, bus, right, bus, THICK)
         sheet.line(middles[-1], bus, middles[-1], y, NORMAL)
+        if number == 3:  # у таких линий уже есть подпись «АВР»
+            continue
         sheet.text(f"Секция {number}", left, bus + 1.6 * k, 3 * k)
         wide = SLOT * k / 2
         sheet.hits.append(Hit("section", str(number), min(own) - wide, bus - 1.5 * k, max(own) - min(own) + 2 * wide, 8 * k))

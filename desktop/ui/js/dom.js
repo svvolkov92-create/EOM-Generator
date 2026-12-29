@@ -26,7 +26,7 @@ export function options(pairs, current) {
 export function redraw(node, children) {
   const active = document.activeElement;
   const key = node.contains(active) ? active.dataset.key : undefined;
-  const text = key && active.tagName === 'INPUT' && active.type !== 'checkbox' ? active.value : undefined;
+  const text = key && ['INPUT', 'TEXTAREA'].includes(active.tagName) && active.type !== 'checkbox' ? active.value : undefined;
   const range = text === undefined ? null : [active.selectionStart, active.selectionEnd];
   const {scrollTop, scrollLeft} = node;
   node.replaceChildren(...[children].flat(Infinity).filter(Boolean));

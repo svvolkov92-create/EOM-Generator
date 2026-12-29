@@ -28,6 +28,15 @@ class Tree:
         self.feeder: dict[str, tuple[Board, Line]] = {line.board_id: (b, line) for b in project.boards for line in b.lines if line.board_id}
 
     @cached_property
+    def panels(self) -> list[Board]:
+        """Типовые квартирные щиты: не питаются отдельной линией, а назначаются квартирам."""
+        return [b for b in self.project.boards if b.role == "flat"]
+
+    def users(self, panel: Board) -> list[tuple[Board, Line]]:
+        """Линии к квартирам, где стоит этот щит."""
+        return [(b, line) for b in self.ordered for line in b.lines if line.panel_id == panel.id]
+
+    @cached_property
     def ordered(self) -> list[Board]:
         """Щиты сверху вниз, в порядке линий на схеме."""
         return list(self._walk(self.root))
@@ -53,7 +62,10 @@ class Tree:
         return max((1 + self.height(child) for child in children), default=0)
 
     def board_phase(self, board: Board) -> Phase:
-        """Фаза однофазного щита; ABC — щит трёхфазный."""
+        """Фаза однофазного щита; ABC — щит трёхфазный. У квартирного щита фаза условная: квартиры стоят на разных."""
+        if board.role == "flat":
+            users = self.users(board)
+            return Phase.ABC if any(self.phase(b, x) is Phase.ABC for b, x in users) else Phase.A
         for step in self.path(board)[1:]:
             phase = self.feeder[step.id][1].phase
             if phase is not Phase.ABC:
@@ -71,17 +83,47 @@ class Tree:
             return phase
         return SINGLE[(SINGLE.index(phase) + index * len(board.lines)) % 3]
 
+    @cached_property
+    def fire_trips(self) -> set[str]:
+        """Линии, которые отключает независимый расцепитель по сигналу о пожаре.
+
+        Если при пожаре отключается всё, что ниже щита, расцепитель ставится один — на его питающую линию.
+        """
+        found: set[str] = set()
+
+        def visit(board: Board) -> None:
+            for line in board.lines:
+                if line.load is not None:
+                    if line.load.off_in_fire:
+                        found.add(line.id)
+                    continue
+                child = self.boards[line.board_id or ""]
+                leaves = self.leaves(child)
+                if leaves and all(x.load.off_in_fire for x in leaves):
+                    found.add(line.id)
+                else:
+                    visit(child)
+
+        visit(self.root)
+        return found
+
     def copies(self, board: Board) -> int:
         """Сколько одинаковых щитов описывает эта запись."""
+        if board.role == "flat":
+            return sum(self.copies(b) * (x.load.qty if x.load else 1) for b, x in self.users(board))
         return max(1, len(board.floors))
 
     def leaves(self, board: Board, section: int | None = None) -> list[Leaf]:
-        """Все электроприёмники ниже щита на любой глубине."""
+        """Все электроприёмники ниже щита на любой глубине.
+
+        section — только эта секция ВРУ и только то, что подключено после её аппарата защиты:
+        линии через АВР (панель ПЭСПЗ) берут питание до него.
+        """
         if board.floors:
             return [Leaf(line, line.load, self.floor_phase(board, line, i)) for i in range(len(board.floors)) for line in board.lines if line.load is not None]
         found: list[Leaf] = []
         for line in board.lines:
-            if section is not None and line.section != section:
+            if section is not None and (line.section != section or line.reserved):
                 continue
             if line.fixed is not None:
                 found.append(Leaf(line, fixed_as_load(line), self.phase(board, line)))

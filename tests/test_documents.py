@@ -10,7 +10,7 @@ from openpyxl import load_workbook
 
 from eom_core.calc import calculate
 from eom_core.checks import check
-from eom_docs import album, dxf, report, svg, tables, xlsx
+from eom_docs import album, dxf, pdf, report, svg, tables, xlsx
 from eom_docs.sheet import wrap
 
 TODAY = date(2026, 12, 29)
@@ -21,7 +21,7 @@ def result():
     evil = "=A1<script>"
     return calculate(
         project(
-            {"vru": [feed("b", length=30), load(evil, "light", 1, phase="A")], "b": [load(f"Линия {i}", "socket", 1, phase="ABC"[i % 3]) for i in range(20)]}
+            {"vru": [feed("b", length=30), load(evil, "light", 1, phase="A")], "b": [load(f"Линия {i}", "socket", 1, phase="ABC"[i % 3]) for i in range(45)]}
         )
     )
 
@@ -67,10 +67,10 @@ def test_spreadsheet_never_turns_names_into_formulas(result, tmp_path):
 
 def test_specification_matches_model(result):
     spec = next(t for t in tables.build(result) if t.id == "spec")
-    metres = sum(float(r[8].split()[2].replace(",", ".")) for r in spec.rows if r[5] == "м")
+    metres = sum(float(r[8].split()[2].replace(",", ".")) for r in spec.rows if r[5] == "м" and r[2].startswith(("ВВГ", "АсВВГ")))
     assert metres == pytest.approx(sum(x.line.length_m * x.choice.cable.parallel for x in result.lines.values()))
     rcbo = sum(r[6] for r in spec.rows if r[2] == "АВДТ32")
-    assert rcbo == 20
+    assert rcbo == 45
 
 
 def test_reserved_line_is_counted_twice():
@@ -96,3 +96,16 @@ def test_wrap_never_exceeds_limits():
     assert len(rows) == 3
     assert all(len(r) <= 14 for r in rows)
     assert rows[-1].endswith("…")
+
+
+def test_pdf_has_all_sheets_with_searchable_text(result, tmp_path):
+    path = tmp_path / "a.pdf"
+    sheets = album.build(result, TODAY, draft=False)
+    pdf.write(sheets, path, "Дом (1) \\ <b>")
+    data = path.read_bytes()
+    assert data.startswith(b"%PDF-1.7")
+    assert data.count(b"/Type/Page/") == len(sheets)
+    start = int(data.split(b"startxref\n")[1].split()[0])
+    offsets = [int(x[:10]) for x in data[start:].split(b"\n")[3:] if x.endswith(b" n ")]
+    assert all(data[o:].startswith(f"{i} 0 obj".encode()) for i, o in enumerate(offsets, 1))
+    assert b"<script>" not in data

@@ -66,8 +66,10 @@ def test_quantities_count_every_floor():
     assert next(v for k, v in spec.items() if k[0].startswith("Щит этажный")) == 6
     assert next(v for k, v in spec.items() if k[0].startswith("Счётчик однофазный")) == 24
     assert next(v for k, v in spec.items() if k[0].startswith("Труба гофр. ПВХ Ø32")) == 264
-    flat = next(r for r in built["journal"].rows if r[2] == "Квартира 1")
-    assert (flat[6], flat[7], flat[8]) == (6, 10, 66)
+    assert next(v for k, v in spec.items() if k[0].startswith("Крепление трубы")) == 24 * 10 / 0.3
+    rows = [r for r in built["journal"].rows if r[1].startswith("ЩЭ")]
+    assert [r[2] for r in rows][:2] == ["ЩК квартир 1–4", "ЩК квартир 5–8"]
+    assert [(r[7], r[8], r[9]) for r in rows] == [(4, 10, 44)] * 6
 
 
 def test_old_flat_lines_can_be_replaced():

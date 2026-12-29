@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .calc import LineResult, Result
+from .calc import LineResult, Result, shared_lines
 from .floors import flat_number
 from .model import Kind, KnownFault, Mode, Phase
 from .protocol import num
@@ -24,6 +24,7 @@ CONDITION_TITLES = {
     "drop": "Потеря напряжения больше предела",
     "far_fault": "Мал ток КЗ в конце линии",
     "start": "Аппарат может отключиться при пуске",
+    "busbar": "Шинопровод не выдержит ток КЗ",
     "fire": "Линия СПЗ неогнестойкая",
     "emergency": "Перегружена линия аварийного освещения",
 }
@@ -46,8 +47,7 @@ class Issue:
 
 
 def check(result: Result) -> list[Issue]:
-    issues = [*_project(result), *_boards(result)]
-    issues.extend(_flats(result))
+    issues = [*_project(result), *_boards(result), *_flats(result), *_fire_panels(result), *_metering(result), *_cables(result)]
     for line in result.lines.values():
         issues.extend(_line(result, line))
     return sorted(issues, key=lambda i: i.level is not Level.ERROR)
@@ -61,6 +61,7 @@ def _project(result: Result) -> Iterator[Issue]:
         yield Issue(Level.WARNING, "allowed", "Не задана разрешённая мощность", "Сравнить нагрузку с ТУ не с чем.")
     elif whole.p_kw > allowed:
         yield Issue(Level.ERROR, "allowed", "Нагрузка больше разрешённой по ТУ", f"{num(whole.p_kw)} кВт при разрешённых {num(allowed)} кВт.")
+    yield from _inputs(result)
     settings = project.settings
     has_flats = any(x.load.kind is Kind.FLATS for x in result.tree.leaves(result.tree.root))
     if has_flats and not settings.k_flats_origin:
@@ -73,16 +74,45 @@ def _project(result: Result) -> Iterator[Issue]:
         yield Issue(Level.WARNING, "tables", "Таблицы не сверены вторым инженером", "; ".join(tables) + ".")
 
 
+def _inputs(result: Result) -> Iterator[Issue]:
+    root = result.boards[result.tree.root.id]
+    icu = {b["series"]: b["icu_ka"] for b in table("devices")["breakers"]}
+    for entry in result.inputs:
+        limit = icu[entry.breaker.split()[0]]
+        margin = (entry.breaker_a - entry.demand.current_a) / entry.breaker_a * 100
+        where = f"Ввод {entry.section}, {entry.breaker}"
+        if root.ik3_ka > limit:
+            text = f"{where}: отключает {num(limit)} кА, ток КЗ {num(root.ik3_ka)} кА."
+            yield Issue(Level.ERROR, "breaking", CONDITION_TITLES["breaking"], text, "ГОСТ Р 50571.4.43, п. 434.5.1", root.board.id)
+        if margin < 0:
+            text = f"{where}: расчётный ток {num(entry.demand.current_a, 1)} А. Автомата крупнее в каталоге нет, разделите ввод."
+            yield Issue(Level.ERROR, "rated", CONDITION_TITLES["rated"], text, "", root.board.id)
+        elif margin < SMALL_MARGIN:
+            yield Issue(Level.WARNING, "margin", "Малый запас по току", f"{where}: {num(margin, 1)} % номинала.", "", root.board.id)
+
+
 def _boards(result: Result) -> Iterator[Issue]:
     data = table("loads_sp256")["skew"]
+    names: set[str] = set()
     for item in result.boards.values():
         board = item.board
+        if board.name in names:
+            yield Issue(Level.WARNING, "names", "Повторяется обозначение щита", f"{board.name}: в журнале линии двух щитов не различить.", "", board.id)
+        names.add(board.name)
+        if board.role == "flat" and not result.tree.users(board):
+            yield Issue(
+                Level.WARNING, "panel", "Квартирный щит не назначен", f"{board.name} не стоит ни в одной квартире, в спецификацию не войдёт.", "", board.id
+            )
         if not board.lines:
             yield Issue(Level.WARNING, "empty", "Щит без линий", f"В щите {board.name} нет ни одной линии.", "", board.id)
             continue
         demand = item.demands.get(Mode.NORMAL) or item.demands[Mode.ONE_INPUT]
+        assumed = shared_lines(board)
+        if board.grouped is None and assumed > 1 and any(x.grouped is None for x in board.lines):
+            text = f"Число кабелей рядом в лотке не задано: принято {assumed}, по числу линий щита."
+            yield Issue(Level.WARNING, "assumption", "ДОПУЩЕНИЕ: соседние кабели", text, "ГОСТ Р 50571.5.52, табл. B.52.17", board.id)
         limit = data["feeder" if item.depth == 0 else "board"]
-        if item.phase is Phase.ABC and demand.skew_percent > limit:
+        if board.role != "flat" and item.phase is Phase.ABC and demand.skew_percent > limit:
             text = f"Разница {num(demand.skew_percent, 0)} % при пределе {limit} %. Ток щита взят по самой загруженной фазе."
             yield Issue(Level.WARNING, "skew", "Фазы загружены неравномерно", text, f"СП 256, {data['clause']}", board.id)
 
@@ -98,6 +128,57 @@ def _flats(result: Result) -> Iterator[Issue]:
         seen |= own
 
 
+def _fire_panels(result: Result) -> Iterator[Issue]:
+    """К панели ПЭСПЗ подключают только противопожарную защиту и системы безопасности I категории."""
+    norm = "СП 6.13130.2025"
+    for board in result.tree.ordered:
+        inside = any(b.role == "fire" for b in result.tree.path(board))
+        for line in board.lines:
+            load = line.load
+            if load is None:
+                continue
+            if inside and not load.is_fire_safety and not load.safety_system:
+                text = f"«{line.name}» не относится к противопожарной защите. Перенесите линию на другой щит."
+                yield Issue(Level.ERROR, "foreign", "Посторонняя нагрузка на ПЭСПЗ", text, f"{norm}, п. 5.8", board.id, line.id)
+            if not inside and load.is_fire_safety and _has_backup(result, result.lines[line.id]):
+                text = f"«{line.name}» питается через АВР, но щит не отмечен как панель ПЭСПЗ."
+                yield Issue(Level.WARNING, "panel_fire", "Нагрузка СПЗ не на ПЭСПЗ", text, f"{norm}, п. 5.3", board.id, line.id)
+            if load.kind is Kind.EMERGENCY and line.control in ("sensor", "photo"):
+                yield Issue(
+                    Level.ERROR, "sensor", "Датчик на аварийном освещении", "На путях эвакуации оно не отключается.", f"{norm}, п. 5.24", board.id, line.id
+                )
+        if board.role == "fire" and (feeder := result.tree.feeder.get(board.id)) and not feeder[1].reserved:
+            yield Issue(Level.ERROR, "backup", "У панели ПЭСПЗ один ввод", f"{board.name} должен питаться через АВР.", norm, board.id, feeder[1].id)
+
+
+def _metering(result: Result) -> Iterator[Issue]:
+    tree = result.tree
+    for board in tree.ordered:
+        if board.tenant and not board.meter:
+            text = f"{board.name}: у каждого потребителя встроенных помещений свой счётчик."
+            yield Issue(Level.ERROR, "meter", "Нет учёта у встроенного помещения", text, "СП 256, п. 17.4", board.id)
+    common = [tree.boards[x.board_id] for x in tree.root.lines if x.board_id]
+    if any(x.load.kind is Kind.FLATS for x in tree.leaves(tree.root)):
+        missing = [b.name for b in common if not b.meter and not b.tenant and all(x.load.kind is not Kind.FLATS for x in tree.leaves(b))]
+        if missing:
+            text = f"Без счётчика: {', '.join(missing)}."
+            yield Issue(Level.WARNING, "meter", "Нет учёта общедомовых нагрузок", text, "СП 256, п. 17.7", tree.root.id)
+
+
+def _cables(result: Result) -> Iterator[Issue]:
+    plain = {b["name"] for b in table("cables_22483")["brands"] if b.get("alloy") is False}
+    found = [x for x in result.lines.values() if x.choice.cable.brand in plain]
+    if found:
+        text = f"{found[0].choice.cable.brand}: линий {len(found)}. Внутри зданий нужны жилы из сплава 8030 или 8176, например АсВВГнг(А)-LS."
+        yield Issue(Level.WARNING, "alloy", "Алюминий без указания сплава", text, "СП 256, п. 15.3", found[0].board_id, found[0].line.id)
+    if any(x.choice.cable.build == "busbar" for x in result.lines.values()):
+        yield Issue(Level.WARNING, "assumption", "ДОПУЩЕНИЕ: шинопровод", f"{_sentence(table('busbars')['pe_note'])}.", table("busbars")["meta"]["document"])
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _line(result: Result, item: LineResult) -> Iterator[Issue]:
     line, choice = item.line, item.choice
 
@@ -110,6 +191,14 @@ def _line(result: Result, item: LineResult) -> Iterator[Issue]:
         sign = "не больше" if condition.at_most else "не меньше"
         detail = f"Получилось {num(condition.value)} {condition.unit}, нужно {sign} {num(condition.limit)} {condition.unit}."
         yield issue(level, condition.key, CONDITION_TITLES[condition.key], detail, condition.source)
+    if line.build != choice.cable.build:
+        yield issue(Level.WARNING, "build", "Линия однофазная", "Одножильные кабели и шинопровод — для трёхфазных линий, показан обычный кабель.")
+    if line.cable_mm2 and choice.cable.mm2 != line.cable_mm2:
+        text = f"{num(line.cable_mm2, 1)} мм² у марки {choice.cable.brand} не выпускается, показано {choice.cable.size}."
+        yield issue(Level.ERROR, "absent", "Заданного сечения нет", text)
+    series = next((b for b in table("devices")["breakers"] if b["series"] == choice.device.series), None)
+    if line.device_a and series and line.device_a not in series["rated"]:
+        yield issue(Level.ERROR, "absent", "Заданного номинала нет в каталоге", f"{line.device_a} А, ближайшая серия — {series['series']}.")
     if not line.length_m:
         yield issue(Level.ERROR, "length", "Не задана длина линии", "Без длины нельзя проверить потерю напряжения и отключение КЗ.")
     if line.board_id and (floors := result.tree.boards[line.board_id].floors) and line.length_m < floors[-1].offset_m:
@@ -139,11 +228,39 @@ def _device(result: Result, item: LineResult, issue) -> Iterator[Issue]:  # type
     load = line.load
     if load is None:
         return
+    yield from _quantity(item, issue)
+    if load.kind is Kind.FIRE and not load.overload_known and not device.magnetic:
+        text = f"{num(item.current_a, 1)} А: автомата без теплового расцепителя в каталоге нет. Подберите его отдельно или отметьте, что перегрузка известна."
+        yield issue(Level.WARNING, "magnetic", "Противодымная вентиляция: проверьте расцепитель", text, "СП 6.13130.2025, п. 5.12")
     lamps = table("loads_sp256")["emergency"]
     if load.kind is Kind.EMERGENCY and load.qty > lamps["lamps"]:
         yield issue(Level.ERROR, "lamps", "Много светильников на линии", f"{load.qty} при пределе {lamps['lamps']}.", f"СП 256, {lamps['clause']}")
-    if load.is_fire_safety and not _has_backup(result, item):
+    inside = any(b.role == "fire" for b in result.tree.path(result.tree.boards[item.board_id]))  # о самой панели уже сказано
+    if load.is_fire_safety and not inside and not _has_backup(result, item):
         yield issue(Level.ERROR, "backup", "Нет второго питания", "Приёмник I категории должен питаться через АВР.", "СП 6.13130.2025")
+
+
+def _quantity(item: LineResult, issue) -> Iterator[Issue]:  # type: ignore[no-untyped-def]
+    """Сколько приёмников можно посадить на одну линию."""
+    load, limits = item.line.load, table("loads_sp256")
+    if load is None:
+        return
+    if load.kind is Kind.LIFT and load.qty > 1:
+        rule = limits["lift_line"]
+        if load.fire_safety:
+            text = f"На линии {load.qty}: у каждого лифта для пожарных свой аппарат защиты."
+            yield issue(Level.ERROR, "lifts", "Лифты для пожарных на одной линии", text, "СП 6.13130.2025, п. 5.18")
+        elif load.qty > rule["max"]:
+            yield issue(Level.ERROR, "lifts", "Много лифтов на одной линии", f"{load.qty} при пределе {rule['max']}.", f"СП 256, {rule['clause']}")
+        else:
+            text = f"{load.qty} лифта на одной линии допустимы, только если они в разных, не связанных между собой холлах. На вводе каждого — свой аппарат."
+            yield issue(Level.WARNING, "lifts", "Несколько лифтов на одной линии", text, f"СП 256, {rule['clause']}")
+    if load.kind is Kind.LIGHT:
+        rule = limits["lamps_per_phase"]
+        most = (rule["small"] if load.unit_kw <= rule["small_kw"] else rule["large"]) * (3 if item.phase is Phase.ABC else 1)
+        if load.qty > most:
+            text = f"{load.qty} при пределе {most} для лестниц, коридоров, холлов и техэтажей."
+            yield issue(Level.WARNING, "many_lamps", "Много светильников на фазу", text, f"СП 256, {rule['clause']}")
 
 
 def _has_backup(result: Result, item: LineResult) -> bool:

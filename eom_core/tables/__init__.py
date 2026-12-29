@@ -9,7 +9,7 @@ from functools import cache
 from importlib.resources import files
 from typing import Any
 
-NAMES = ("loads_sp256", "cables_50571", "cables_22483", "devices")
+NAMES = ("loads_sp256", "cables_50571", "cables_22483", "devices", "busbars")
 
 
 @cache

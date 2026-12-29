@@ -3,7 +3,7 @@
   "document": "Каталоги IEK",
   "edition": "ВА88 — каталог, серии ВА47 — сводка по сериям",
   "effective": null,
-  "source": "pozhproekt.ru, iek-elektro.ru",
+  "source": "iek.ru, elektro.ru, pozhproekt.ru",
   "verified_by": null
  },
  "breakers": [
@@ -48,6 +48,30 @@
     "D"
    ],
    "icu_ka": 6
+  },
+  {
+   "series": "ВА47-60МА",
+   "type": "modular",
+   "rated": [
+    10,
+    13,
+    16,
+    20,
+    25,
+    32,
+    40,
+    50,
+    63
+   ],
+   "curves": [
+    "D"
+   ],
+   "icu_ka": 6,
+   "magnetic": true,
+   "single_rated": [
+    10,
+    16
+   ]
   },
   {
    "series": "ВА47-100",
@@ -230,5 +254,40 @@
  "time_s": {
   "modular": 0.01,
   "moulded": 0.02
+ },
+ "articles": {
+  "maker": "IEK",
+  "note": "построены по правилу обозначения, сверить с каталогом перед заказом",
+  "ВА47-29": "MVA20-{poles}-{rated:03d}-{curve}",
+  "ВА47-60М": "MVA31-{poles}-{rated:03d}-{curve}",
+  "ВА47-60МА": "MVA33-{poles}-{rated:03d}-{curve}"
+ },
+ "contactors": {
+  "series": "КМ",
+  "rated": [
+   20,
+   25,
+   40,
+   63
+  ]
+ },
+ "ct": {
+  "primary": [
+   50,
+   75,
+   100,
+   150,
+   200,
+   250,
+   300,
+   400,
+   500,
+   600,
+   800,
+   1000,
+   1500
+  ],
+  "clause": "ПУЭ, п. 1.5.17",
+  "direct_max_a": 100
  }
 }

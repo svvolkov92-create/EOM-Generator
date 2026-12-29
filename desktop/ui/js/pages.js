@@ -3,7 +3,7 @@ import {selectedBoard} from './actions.js';
 import {h, options} from './dom.js';
 import {routeText} from './editor.js';
 import {below, boardOf, errors, feeders, lengthOf, lineOf, pathTo, root, state} from './state.js';
-import {KINDS, MODES, num, PHASES, typed} from './words.js';
+import {KINDS, MODES, num, PHASES, ROLES, typed} from './words.js';
 
 const input = (path, value, props = {}) =>
   h('input', {class: 'inp', value: typed(value), data: {key: path, path, kind: 'number'}, inputmode: 'decimal', ...props});
@@ -48,7 +48,7 @@ function tree() {
   return [
     heading(
       'Структура объекта',
-      `Щитов ${state.project.boards.length}, ступеней ${depth}`,
+      `Щитов ${state.project.boards.filter(b => b.role !== 'flat').length}, ступеней ${depth}`,
       h(
         'div',
         {class: 'seg'},
@@ -57,6 +57,7 @@ function tree() {
       ),
       h('button', {class: 'btn sm', data: {act: 'fold'}}, state.folded.size ? 'Развернуть всё' : 'Свернуть всё'),
       h('button', {class: 'btn sm', data: {act: 'autoSelect'}}, 'Подобрать кабели и автоматы…'),
+      h('button', {class: 'btn sm', data: {act: 'importLoads'}}, 'Нагрузки из Excel…'),
       h('button', {class: 'btn sm', data: {act: 'floors'}}, 'Этажные щиты…'),
       h('button', {class: 'btn sm pri', data: {act: 'addBoard'}}, `Добавить щит в ${boardOf(selectedBoard()).name}`),
     ),
@@ -190,6 +191,7 @@ function board() {
   const r = state.result?.boards[b.id];
   const chain = pathTo(b);
   const inFloor = b.floors.length > 0;
+  const flat = b.role === 'flat';
   return [
     h(
       'div',
@@ -200,19 +202,28 @@ function board() {
         chain.map((x, i) => [i ? ' › ' : '', x === b ? x.name : h('button', {class: 'lnk', data: {board: x.id}}, x.name)]),
       ),
       h('input', {class: 'name', value: b.name, data: {key: `name-${b.id}`, rename: b.id}, 'aria-label': 'Имя щита'}),
-      h('p', {}, feeder ? `Питание от ${feeder.board.name}, ${num(lengthOf(feeder.line), 1)} м` : 'Вводно-распределительное устройство'),
+      h(
+        'p',
+        {},
+        feeder
+          ? `Питание от ${feeder.board.name}, ${num(lengthOf(feeder.line), 1)} м`
+          : flat
+            ? flatUse(b)
+            : 'Вводно-распределительное устройство',
+      ),
       h(
         'div',
         {class: 'r'},
         h('button', {class: 'btn sm pri', data: {act: 'addLine'}}, inFloor ? 'Добавить квартиру' : 'Добавить линию'),
-        !inFloor && h('button', {class: 'btn sm', data: {act: 'addBoard'}}, 'Добавить щит'),
-        !inFloor && h('button', {class: 'btn sm', data: {act: 'floors'}}, 'Этажные щиты…'),
+        !inFloor && !flat && h('button', {class: 'btn sm', data: {act: 'addBoard'}}, 'Добавить щит'),
+        !inFloor && !flat && h('button', {class: 'btn sm', data: {act: 'floors'}}, 'Этажные щиты…'),
         h('button', {class: 'btn sm', data: {act: 'autoSelect'}}, 'Подобрать кабели и автоматы…'),
         !inFloor && h('button', {class: 'btn sm', data: {act: 'balance'}, disabled: r?.phase !== 'ABC'}, 'Разложить по фазам'),
-        feeder && h('button', {class: 'btn sm', data: {act: 'removeBoard'}}, 'Удалить щит'),
+        (feeder || flat) && h('button', {class: 'btn sm', data: {act: 'removeBoard'}}, 'Удалить щит'),
       ),
     ),
     r && summary(b, r),
+    traits(b),
     table(
       [
         ['№', 1],
@@ -223,6 +234,7 @@ function board() {
         ['Фаза'],
         ['L, м', 1],
         ['Прокладка'],
+        ['Этаж'],
         ['Iр, А', 1],
         ['Аппарат'],
         ['Кабель'],
@@ -230,12 +242,76 @@ function board() {
         ['Iк1, А', 1],
         [''],
       ],
-      b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 14}, 'Линий пока нет.')),
+      b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 15}, 'Линий пока нет.')),
       {},
     ),
     inFloor && floorTable(b),
   ];
 }
+
+const flatUse = b => {
+  const count = state.project.boards.reduce(
+    (sum, x) => sum + x.lines.filter(l => l.panel_id === b.id).reduce((n, l) => n + l.load.qty, 0) * Math.max(1, x.floors.length),
+    0,
+  );
+  return count
+    ? `Типовой щит, квартир: ${count}. Расчёт — для самой удалённой.`
+    : 'Типовой щит. Назначьте его квартирам: линия к квартире → «Квартирный щит».';
+};
+
+/** Свойства щита: от них зависят проверки, учёт и допустимые токи. */
+function traits(b) {
+  const at = name => ({key: `@${b.id}/${name}`, path: `@${b.id}/${name}`});
+  const flag = (name, title) =>
+    h('label', {class: 'tr1'}, h('input', {type: 'checkbox', checked: b[name], data: {...at(name), kind: 'flag'}}), title);
+  const own = feeders().has(b.id) && !b.floors.length;
+  return h(
+    'div',
+    {class: 'sum traits'},
+    own &&
+      h(
+        'label',
+        {class: 'tr1'},
+        'Назначение',
+        h(
+          'select',
+          {class: 'inp', 'aria-label': 'Назначение', data: {...at('role'), kind: 'choice'}},
+          options(Object.entries(ROLES), b.role),
+        ),
+      ),
+    b.role !== 'flat' &&
+      h(
+        'label',
+        {class: 'tr1', title: 'Сколько кабелей этого щита лежит вплотную в лотке или коробе. От этого зависит допустимый ток.'},
+        'Кабелей рядом в лотке',
+        h('input', {
+          class: `inp n ${b.grouped === null ? 'ask' : ''}`,
+          value: typed(b.grouped),
+          placeholder: 'задайте',
+          inputmode: 'numeric',
+          'aria-label': 'Кабелей рядом в лотке',
+          'data-empty': 'null',
+          data: {...at('grouped'), kind: 'number'},
+        }),
+      ),
+    own && flag('meter', 'Счётчик на вводе'),
+    own && flag('tenant', 'Встроенное помещение'),
+    h(
+      'label',
+      {class: 'tr1'},
+      'Корпус, IP',
+      h('input', {class: 'inp', value: b.enclosure, maxlength: 200, 'aria-label': 'Корпус, IP', data: {...at('enclosure'), kind: 'text'}}),
+    ),
+    levelList(),
+  );
+}
+
+const levelList = () =>
+  h(
+    'datalist',
+    {id: 'levels'},
+    state.project.info.levels.map(x => h('option', {value: x})),
+  );
 
 /** Одинаковые щиты стояка: имя, высота от нижнего щита и номера квартир. */
 function floorTable(b) {
@@ -294,7 +370,7 @@ function summary(b, r) {
           ...Object.entries(r.worst.phases).flatMap(([name, kva]) => [`${name} `, h('i', {width: `${Math.round((kva / top) * 46)}px`})]),
           ` разница ${num(r.worst.skew, 0)} %`,
         ]
-      : [`Однофазный, фаза ${r.phase}`];
+      : [b.role === 'flat' ? 'Однофазный' : `Однофазный, фаза ${r.phase}`];
   return h(
     'div',
     {class: 'sum'},
@@ -349,7 +425,9 @@ function lineRow(line, index, boardResult) {
       'td',
       {},
       fixed
-        ? boardResult.phase
+        ? boardOf(state.board).role === 'flat'
+          ? 'L'
+          : boardResult.phase
         : h(
             'select',
             {class: 'inp', data: {key: at('phase'), path: at('phase'), kind: 'choice', k: 'ph'}, 'aria-label': 'Фаза'},
@@ -364,6 +442,17 @@ function lineRow(line, index, boardResult) {
         : edit('route', num(lengthOf(line), 1), 'Длина по участкам'),
     ),
     h('td', {}, edit('route', routeText(line), 'Способ прокладки')),
+    h(
+      'td',
+      {},
+      h('input', {
+        class: 'inp lv',
+        value: line.level,
+        list: 'levels',
+        data: {key: at('level'), path: at('level'), kind: 'text'},
+        'aria-label': 'Этаж',
+      }),
+    ),
     h('td', {class: 'n'}, num(r?.current, 1)),
     h('td', {class: line.device_a && 'man'}, r && edit('device', `${r.device}${r.extras ? `, ${r.extras}` : ''}`, 'Выбрать автомат')),
     h('td', {class: bad ? 'bad' : (line.cable_mm2 || line.brand) && 'man'}, r && edit('cable', r.cable, 'Выбрать кабель')),
@@ -388,6 +477,18 @@ function project() {
   const {info, source, settings: s} = state.project;
   const text = (key, title) => field(title, textInput(`info.${key}`, info[key], title));
   const number = (key, title, note, assumed) => field(title, input(`settings.${key}`, s[key], {'aria-label': title}), note, assumed);
+  const section = (key, title) =>
+    field(
+      title,
+      h(
+        'select',
+        {class: 'inp', 'aria-label': title, data: {key: `settings.${key}`, path: `settings.${key}`, kind: 'integer'}},
+        options(
+          state.catalog.sections.filter(x => x <= 10).map(x => [x, num(x)]),
+          s[key],
+        ),
+      ),
+    );
   return [
     heading('Исходные данные'),
     h(
@@ -414,6 +515,15 @@ function project() {
           ),
         ),
         field('Этажей', input('info.floors', info.floors), 'От этажности зависит Кс лифтов, табл. 7.4.'),
+        field(
+          'Этажи и отметки снизу вверх',
+          h(
+            'textarea',
+            {class: 'inp', rows: 5, 'aria-label': 'Этажи и отметки', data: {key: 'levels', path: 'info.levels', kind: 'lines'}},
+            info.levels.join('\n'),
+          ),
+          'По одному в строке. На схемах щитов появятся строки этажей.',
+        ),
         field('Разрешённая мощность по ТУ, кВт', input('info.allowed_kw', info.allowed_kw, {'data-empty': 'null'})),
         text('company', 'Организация'),
         text('author', 'Разработал'),
@@ -450,12 +560,30 @@ function project() {
           'Порядок по перегрузке. Селективность при КЗ проверяют по таблицам изготовителя.',
           true,
         ),
-        number('cable_spare', 'Запас кабеля, %'),
-        number('spare_slots', 'Резервные места в щитах, %'),
         field(
           'УЗДП на групповых линиях',
           h('input', {type: 'checkbox', checked: s.arc_protection, data: {key: 'arc', path: 'settings.arc_protection', kind: 'flag'}}),
           'СП 256, п. 10.14.',
+        ),
+      ),
+      h(
+        'div',
+        {class: 'card'},
+        h('h2', {}, 'Принято в отделе'),
+        section('light_mm2', 'Освещение не тоньше, мм²'),
+        section('socket_mm2', 'Розетки не тоньше, мм²'),
+        number('cable_spare', 'Запас кабеля и труб, %'),
+        number('spare_slots', 'Резервные места в щитах, %'),
+        number('pipe_step_m', 'Шаг крепления труб, м'),
+        field(
+          'Марки и серии автоматов',
+          h('button', {class: 'btn sm', data: {act: 'autoSelect'}}, 'Выбрать…'),
+          'Для ВРУ и для остальных щитов — отдельно.',
+        ),
+        field(
+          'Для новых проектов',
+          h('button', {class: 'btn sm', data: {act: 'saveOffice'}}, 'Сохранить как настройки отдела'),
+          'Вместе с марками, сериями, организацией и подписями. Хранятся на этом компьютере.',
         ),
       ),
     ),
@@ -596,13 +724,55 @@ function report(id) {
       t.rows.map(r =>
         h(
           'tr',
-          {class: r.filter(x => x !== '').length === 1 && 'group'},
+          {class: id === 'spec' && !String(r[0]).includes('.') && 'group'},
           r.map((v, i) => h('td', {class: right[i] ? 'n' : 'w'}, typeof v === 'number' ? num(v) : v)),
         ),
       ),
       {class: 'ro wide'},
     ),
+    id === 'spec' && extras(),
   ];
+}
+
+/** Позиции, которых нет в модели: лотки, светильники, коробки. */
+function extras() {
+  const cell = (i, name, value, title, kind = 'text') => {
+    const path = `extras.${i}.${name}`;
+    return h('td', {}, h('input', {class: 'inp', value: typed(value), 'aria-label': title, data: {key: path, path, kind}}));
+  };
+  const titles = ['Раздел', 'Наименование', 'Тип, марка', 'Код', 'Изготовитель', 'Ед.', 'Кол.', 'Примечание'];
+  const names = ['group', 'name', 'mark', 'code', 'maker', 'unit', 'qty', 'note'];
+  return h(
+    'div',
+    {class: 'card'},
+    h('h2', {}, 'Свои позиции'),
+    h(
+      'table',
+      {class: 'extras'},
+      h(
+        'thead',
+        {},
+        h(
+          'tr',
+          {},
+          [...titles, ''].map(t => h('th', {}, t)),
+        ),
+      ),
+      h(
+        'tbody',
+        {},
+        state.project.extras.map((x, i) =>
+          h(
+            'tr',
+            {},
+            names.map((name, j) => cell(i, name, x[name], titles[j], name === 'qty' ? 'number' : 'text')),
+            h('td', {}, h('button', {class: 'ic', data: {removeExtra: i}, title: 'Удалить позицию', 'aria-label': 'Удалить позицию'}, '✕')),
+          ),
+        ),
+      ),
+    ),
+    h('div', {class: 'da'}, h('button', {class: 'btn sm', data: {act: 'addExtra'}}, 'Добавить позицию')),
+  );
 }
 
 function release() {
@@ -622,7 +792,8 @@ function release() {
     h(
       'div',
       {class: 'card'},
-      pick('dxf', 'Схемы, DXF.', `Листов: ${state.result.sheets.length}. Структурная схема, ВРУ и все щиты.`),
+      pick('dxf', 'Схемы, DXF.', `Листов: ${state.result.sheets.length}. Ведомость листов, структурная схема, ВРУ и все щиты.`),
+      pick('pdf', 'Схемы, PDF.', 'Те же листы одним файлом, с оглавлением.'),
       pick('xlsx', 'Таблицы, XLSX.', 'Нагрузки, токи КЗ, кабельный журнал, спецификация.'),
       pick('docx', 'Расчёт, DOCX.', 'Формулы, подстановки, источники, допущения и замены.'),
       h(

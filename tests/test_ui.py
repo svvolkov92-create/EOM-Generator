@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 
 import pytest
+from openpyxl import Workbook
 
 pytestmark = pytest.mark.skipif(not os.environ.get("EOM_UI_TESTS"), reason="нужен браузер: EOM_UI_TESTS=1")
 
@@ -80,7 +81,7 @@ def test_bad_value_is_explained_and_does_not_break_the_screen(page):
     open_board(page, "ЩС-ИТП")
     page.locator("#page tr[data-pick]").nth(0).get_by_label("Длина, м").fill("99999")
     page.wait_for_selector("#problem:not([hidden])")
-    assert "Длина" in page.inner_text("#problem") or "length_m" in page.inner_text("#problem")
+    assert "длина: не больше 5000" in page.inner_text("#problem")
     page.keyboard.press("Control+z")
     page.wait_for_selector("#problem", state="hidden")
 
@@ -181,14 +182,14 @@ def test_route_is_written_by_parts(page):
 
 def test_brands_are_asked_before_selection(page):
     page.locator("#page [data-act=autoSelect]").click()
-    for name in ("ВВГнг(А)-LS", "АВВГнг(А)-LS"):
+    for name in ("ВВГнг(А)-LS", "АсВВГнг(А)-LS"):
         page.get_by_label(f"{name}: Питающие линии", exact=True).uncheck()
     assert page.locator("#dialog .btn.pri").is_disabled()
     page.get_by_label("ППГнг(А)-HF: Питающие линии").check()
     page.locator("#dialog").get_by_label("Решения, принятые вручную").select_option("all")
     page.locator("#dialog").get_by_role("button", name="Подобрать").click()
     page.wait_for_function("() => document.querySelector('#view').textContent.includes('ППГнг(А)-HF')")
-    assert "АВВГ" not in page.inner_text("#view")
+    assert "АсВВГ" not in page.inner_text("#view")
 
 
 def test_menu_enters_copies_and_removes(page):
@@ -288,7 +289,7 @@ def test_save_and_export(page, tmp_path):
     page.get_by_label("Папка для комплекта, полный путь").fill(str(tmp_path))
     page.get_by_text("Готово").click()
     page.wait_for_function("() => document.querySelector('#dialog').innerText.includes('Комплект записан')")
-    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".docx", ".dxf", ".eom", ".xlsx"]
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".docx", ".dxf", ".eom", ".pdf", ".xlsx"]
 
 
 def test_foreign_page_cannot_command_the_engine(url):
@@ -298,3 +299,79 @@ def test_foreign_page_cannot_command_the_engine(url):
     with pytest.raises(urllib.error.HTTPError) as caught:
         urllib.request.urlopen(request, timeout=5)  # noqa: S310
     assert caught.value.code == 403
+
+
+def test_loads_come_from_excel(page, tmp_path):
+    book = Workbook()
+    book.active.append(["Позиция", "Наименование", "Щит", "Вид нагрузки", "Количество", "Мощность одного, кВт", "Фаз"])
+    book.active.append(["В7", "Вентилятор В7", "ЩВ", "Насос, вентилятор", 1, "1,1", 3])
+    book.active.append(["В8", "Вентилятор В8", "ЩВ-9", "Насос, вентилятор", 1, 2, 3])
+    book.save(tmp_path / "ОВ.xlsx")
+    page.locator("#page [data-act=importLoads]").click()
+    page.get_by_text("Выбрать файл…").click()
+    page.get_by_label("Полный путь к таблице .xlsx").fill(str(tmp_path / "ОВ.xlsx"))
+    page.get_by_text("Готово").click()
+    page.wait_for_function("() => document.querySelector('#dialog').innerText.includes('Новых 1')")
+    assert "«ЩВ-9» нет в проекте" in page.inner_text("#dialog")
+    page.get_by_text("Создать недостающие щиты").click()
+    page.wait_for_function("() => document.querySelector('#dialog').innerText.includes('Новых 2')")
+    page.locator("#dialog").get_by_role("button", name="Загрузить").click()
+    toasted(page, "Загружено линий: 2")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('ЩВ-9')")
+    assert page.locator("#problem").is_hidden()
+
+
+def test_fire_panel_mark_is_checked(page):
+    open_board(page, "ЩСКП")
+    page.get_by_label("Назначение").select_option("fire")
+    page.wait_for_function("() => document.querySelector('#nav .b.e') !== null")
+    page.locator("#nav button[data-page=checks]").click()
+    assert "Посторонняя нагрузка на ПЭСПЗ" in page.inner_text("#page")
+
+
+def test_flat_panel_opens_and_is_edited(page):
+    open_board(page, "ЩК")
+    assert "квартир: 64" in page.inner_text("#page")
+    page.locator("#page [data-act=addLine]").click()
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('Новая группа')")
+    page.locator("#page [data-act=removeBoard]").click()
+    toasted(page, "ЩК удалён")
+    page.wait_for_function("() => !document.querySelector('#nav').innerText.includes('ЩК\\n')")
+    assert page.locator("#problem").is_hidden()
+
+
+def test_busbar_is_chosen_for_a_riser(page):
+    page.locator("#view .hit[data-kind=board][data-id=floor1]").click()
+    page.locator("#side").get_by_label("Чем выполнена").select_option("busbar")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('ШМА 5')")
+    page.locator("#side [data-edit=cable]").click()
+    page.locator(".offers .offer", has_text="400 А").click()
+    page.wait_for_function("() => document.querySelector('#side').innerText.includes('ШМА 5 400 А')")
+
+
+def test_own_positions_reach_the_specification(page):
+    page.locator("#nav button[data-page=spec]").click()
+    page.locator("[data-act=addExtra]").click()
+    page.locator(".extras").get_by_label("Наименование").last.fill("Коробка ответвительная IP55")
+    page.wait_for_function("() => document.querySelector('.wide').innerText.includes('Коробка ответвительная IP55')")
+
+
+def test_office_settings_start_the_next_project(page):
+    page.locator("#nav button[data-page=project]").click()
+    page.get_by_label("Освещение не тоньше, мм²").select_option("2.5")
+    page.get_by_text("Сохранить как настройки отдела").click()
+    toasted(page, "Настройки отдела сохранены")
+    page.locator("[data-act=new]").click()
+    page.get_by_role("button", name="Не сохранять").click()
+    page.get_by_role("button", name="Пустой").click()
+    page.wait_for_function("() => document.querySelector('#title').textContent === 'Новый объект'")
+    page.locator("#nav button[data-page=project]").click()
+    assert page.get_by_label("Освещение не тоньше, мм²").input_value() == "2.5"
+
+
+def test_levels_are_typed_line_by_line(page):
+    page.locator("#nav button[data-page=project]").click()
+    page.get_by_label("Этажи и отметки").fill("Подвал\nКровля\n")
+    page.wait_for_timeout(400)
+    assert page.locator("#problem").is_hidden()
+    assert page.get_by_label("Этажи и отметки").input_value() == "Подвал\nКровля\n"

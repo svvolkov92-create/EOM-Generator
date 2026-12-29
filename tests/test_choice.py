@@ -42,7 +42,7 @@ def test_fire_lines_accept_only_fire_resistant_brands():
 
 
 def test_only_chosen_breakers_are_used():
-    p = project({"vru": [load("Насос", "motor", 4), load("Свет", "light", 1, phase="A")]}, breakers=["ВА47-100"])
+    p = project({"vru": [load("Насос", "motor", 4), load("Свет", "light", 1, phase="A")]}, breakers=["ВА47-100"], root_breakers=["ВА47-100"])
     assert {x.choice.device.series for x in calculate(p).lines.values()} == {"ВА47-100"}
 
 

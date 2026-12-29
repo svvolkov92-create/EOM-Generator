@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import Field, model_validator
 
-from .model import Board, Brand, Floor, Id, Kind, Line, Load, Name, Phase, Project, Segment, Strict, Way
+from .model import Board, Brand, Build, Floor, Id, Kind, Line, Load, Name, Phase, Project, Segment, Strict, Way
 from .tree import SINGLE
 
 
@@ -26,7 +27,9 @@ class FloorForm(Strict):
     riser_way: Way = Way.TRAY
     flat_way: Way = Way.PVC
     flat_diameter_mm: int | None = Field(32, ge=10, le=250)
+    riser_build: Build = "multi"
     riser_brand: Brand | None = None
+    panel: Literal["", "full", "bare"] = Field("", description="Квартирный щит: не нужен, с разводкой, без разводки")
     arc: bool = Field(True, description="УЗДП на вводе квартиры в этажном щите")
     replace_flats: bool = Field(False, description="Убрать прежние линии квартир у этого щита")
     mask: Name = "ЩЭ{этаж}.{щит}"
@@ -54,11 +57,13 @@ def generate(project: Project, form: FloorForm) -> Project:
     two_sections = target is data.boards[0] and len({x.section for x in target.lines}) > 1
     groups = _groups(form)
     boards, feeders = [], []
+    panel = _panel(data, form, used)
     for index, (stand, floors) in enumerate(((s, g) for s in range(1, form.boards_per_floor + 1) for g in groups), 1):
-        board = _board(form, index, stand, floors, used)
+        board = _board(form, index, stand, floors, used, panel.id if panel else None)
         boards.append(board)
         section: Literal[1, 2] = 2 if two_sections and index % 2 == 0 else 1
         feeders.append(_feeder(form, board, index, floors, section, used))
+        data.info.levels = _with_level(data.info.levels, _level(floors), floors[0])
     # Проверка модели: общее число щитов и линий, уникальность, связность.
     return Project.model_validate(
         {
@@ -68,9 +73,59 @@ def generate(project: Project, form: FloorForm) -> Project:
                 for b in data.boards
                 if b.id not in removed
             ]
-            + [b.model_dump() for b in boards],
+            + [b.model_dump() for b in ([*boards, panel] if panel and panel.id not in {b.id for b in data.boards} else boards)],
         }
     )
+
+
+def _panel(project: Project, form: FloorForm, used: set[str]) -> Board | None:
+    """Типовой квартирный щит. Если такой уже есть, берётся он."""
+    if not form.panel:
+        return None
+    name = "ЩК" if form.panel == "full" else "ЩК без разводки"
+    existing = next((b for b in project.boards if b.role == "flat" and b.name == name), None)
+    return existing or Board(id=_new_id("panel", used), name=name, role="flat", lines=_groups_of_flat(form, used))
+
+
+def _groups_of_flat(form: FloorForm, used: set[str]) -> list[Line]:
+    """Наименьший набор групп по п. 10.2 СП 256; инженер правит его как обычный щит."""
+    socket, light, cooker = Kind.SOCKET, Kind.LIGHT, Kind.COOKER
+    full: list[tuple[str, Kind, float, float]] = [
+        ("Освещение", light, 0.4, 20),
+        ("Розетки жилых комнат", socket, 2.2, 20),
+        ("Розетки кухни и коридора", socket, 2.2, 15),
+        ("Розетки ванной, стиральная машина", socket, 2.2, 10),
+    ]
+    if form.stove == "electric":
+        full.append(("Электроплита", cooker, 7, 10))
+    groups = full if form.panel == "full" else [("Розетка на DIN-рейке", socket, 2.2, 1)]
+    return [
+        Line(
+            id=_new_id("kg", used),
+            name=name,
+            load=Load(kind=kind, unit_kw=kw),
+            phase=Phase.A if not form.three_phase_flats or kind is not cooker else Phase.ABC,
+            route=[Segment(way=Way.PVC, length_m=metres, diameter_mm=20 if kind is not cooker else 25)],
+        )
+        for name, kind, kw, metres in groups
+    ]
+
+
+def _level(floors: list[int]) -> str:
+    return f"{floors[0]}–{floors[-1]} этаж" if len(floors) > 1 else f"{floors[0]} этаж"
+
+
+def _with_level(levels: list[str], name: str, floor: int) -> list[str]:
+    """Вставить этажи на своё место: выше всех, чей номер меньше, и ниже техэтажа и кровли."""
+    if name in levels:
+        return levels
+    place = 0
+    for index, text in enumerate(levels, 1):
+        number = re.match(r"\s*(\d+)", text)
+        below = re.search(r"подвал|подпол|цокол|отм\. ?[-–−]", text.lower())
+        if (number and int(number[1]) <= floor) or below:
+            place = index
+    return [*levels[:place], name, *levels[place:]]
 
 
 def _drop_flats(project: Project, target: Board) -> set[str]:
@@ -93,7 +148,7 @@ def _new_id(prefix: str, used: set[str]) -> str:
     return f"{prefix}{number}"
 
 
-def _board(form: FloorForm, index: int, stand: int, floors: list[int], used: set[str]) -> Board:
+def _board(form: FloorForm, index: int, stand: int, floors: list[int], used: set[str], panel_id: str | None) -> Board:
     per_floor = form.boards_per_floor * form.flats_per_board
     lines = []
     for flat in range(form.flats_per_board):
@@ -105,6 +160,7 @@ def _board(form: FloorForm, index: int, stand: int, floors: list[int], used: set
                 phase=Phase.ABC if form.three_phase_flats else SINGLE[flat % 3],
                 route=[Segment(way=form.flat_way, length_m=form.flat_line_m, diameter_mm=form.flat_diameter_mm)],
                 arc=form.arc and not form.three_phase_flats,
+                panel_id=panel_id,
             )
         )
     return Board(
@@ -131,7 +187,9 @@ def _feeder(form: FloorForm, board: Board, index: int, floors: list[int], sectio
         board_id=board.id,
         section=section,
         route=[Segment(way=form.riser_way, length_m=length)],
-        brand=form.riser_brand,
+        brand=form.riser_brand if form.riser_build != "busbar" else None,
+        build=form.riser_build,
+        level=_level(floors),
     )
 
 

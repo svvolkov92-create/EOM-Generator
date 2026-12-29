@@ -216,7 +216,11 @@ async function offers(line, anchor, kind) {
   const other = list.filter(x => !good.includes(x));
   const pick = (offer, reason) => {
     closeFloat();
-    setChoice(line.id, devices ? {device_a: offer.rated} : {cable_mm2: offer.mm2, brand: offer.brand}, reason);
+    setChoice(
+      line.id,
+      devices ? {device_a: offer.rated} : {cable_mm2: offer.mm2, brand: line.build === 'busbar' ? null : offer.brand},
+      reason,
+    );
   };
   const item = offer => {
     const node = h(
@@ -256,7 +260,11 @@ async function offers(line, anchor, kind) {
     const warning = h('p', {class: 'note bad'}, `Не выполнено: ${offer.problems.join('; ').toLowerCase()}. Проверка покажет ошибку.`);
     show(anchor, offer.title, [warning, text('reason', 'Причина замены', '')], ({reason}) => {
       if (!reason.trim()) return 'Укажите причину: она попадёт в отчёт.';
-      return setChoice(line.id, devices ? {device_a: offer.rated} : {cable_mm2: offer.mm2, brand: offer.brand}, reason.trim());
+      return setChoice(
+        line.id,
+        devices ? {device_a: offer.rated} : {cable_mm2: offer.mm2, brand: line.build === 'busbar' ? null : offer.brand},
+        reason.trim(),
+      );
     });
   }
 }

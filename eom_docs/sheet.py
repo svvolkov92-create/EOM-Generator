@@ -6,7 +6,16 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 Anchor = Literal["left", "middle", "right"]
-FORMATS = {"А3": (420.0, 297.0), "А2": (594.0, 420.0), "А1": (841.0, 594.0), "А3×3": (891.0, 420.0)}
+FORMATS = {
+    "А3": (420.0, 297.0),
+    "А4×3": (630.0, 297.0),
+    "А4×4": (841.0, 297.0),
+    "А4×5": (1051.0, 297.0),
+    "А2": (594.0, 420.0),
+    "А3×3": (891.0, 420.0),
+    "А3×4": (1189.0, 420.0),
+    "А1": (841.0, 594.0),
+}
 FRAME = (20.0, 5.0, 5.0, 5.0)  # слева, снизу, справа, сверху — ГОСТ Р 21.101
 STAMP = (185.0, 55.0)
 THIN, NORMAL, THICK = 0.18, 0.35, 0.7
@@ -98,6 +107,12 @@ class Sheet:
 
     def insert(self, symbol: str, x: float, y: float, element_id: str = "", **attributes: str) -> None:
         self.items.append(Insert(symbol, x, y, element_id, tuple(attributes.items())))
+
+
+def smallest_format(width: float, height: float, names: tuple[str, ...]) -> str | None:
+    """Наименьший по площади формат, куда помещается чертёж."""
+    fitting = [n for n in names if FORMATS[n][0] >= width and FORMATS[n][1] >= height]
+    return min(fitting, key=lambda n: FORMATS[n][0] * FORMATS[n][1], default=None)
 
 
 def wrap(text: str, limit: int, rows: int) -> list[str]:

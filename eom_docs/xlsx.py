@@ -14,13 +14,14 @@ from .tables import Cell, Table
 SIDE = Side(style="thin", color="808080")
 BORDER = Border(left=SIDE, right=SIDE, top=SIDE, bottom=SIDE)
 MAX_WIDTH = 60
+NAMES = {"loads": "Нагрузки", "faults": "Токи КЗ", "journal": "Кабельный журнал", "spec": "Спецификация"}
 
 
 def write(tables: Sequence[Table], path: Path, heading: str) -> None:
     book = Workbook()
     book.remove(book.active)
     for table in tables:
-        sheet = book.create_sheet(table.title[:31])
+        sheet = book.create_sheet(NAMES.get(table.id, table.title[:31]))
         _put(sheet.cell(1, 1), f"{heading}. {table.title}")
         sheet.cell(1, 1).font = Font(bold=True, size=12)
         for column, title in enumerate(table.columns, 1):

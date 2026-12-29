@@ -13,7 +13,7 @@ from typing import Any
 
 from . import fault, voltage
 from .fault import Pair
-from .model import Kind, Line, Phase, Project
+from .model import Kind, Line, Phase, Project, Segment, Way
 from .tables import interpolate, table
 
 FINAL_MAX_A = 32  # групповая цепь: до 32 А, время отключения 0,4 с
@@ -25,9 +25,10 @@ ARC_MAX_A = 63  # УЗДП выпускаются однофазными
 OPTIONS = 3
 ALUMINIUM_FROM_MM2 = 10  # до этого сечения меди алюминий не рассматривается
 CURVES = {Kind.LIGHT: "B", Kind.EMERGENCY: "B", Kind.MOTOR: "D", Kind.LIFT: "D", Kind.FIRE: "D"}
-MIN_RATED = {Kind.SOCKET: 16, Kind.CLEANING: 16, Kind.LIGHT: 10, Kind.EMERGENCY: 10, Kind.HEAT: 10, Kind.OTHER: 10}
+MIN_RATED = {Kind.SOCKET: 16, Kind.CLEANING: 16, Kind.LIGHT: 10, Kind.EMERGENCY: 10, Kind.HEAT: 10, Kind.COOKER: 32, Kind.OTHER: 10}
+SHARED_WAYS = frozenset({Way.TRAY, Way.BOX})  # здесь кабели лежат вместе
 RCD_KINDS = frozenset({Kind.SOCKET, Kind.CLEANING})
-ARC_KINDS = frozenset({Kind.SOCKET, Kind.CLEANING, Kind.LIGHT, Kind.HEAT, Kind.OTHER})
+ARC_KINDS = frozenset({Kind.SOCKET, Kind.CLEANING, Kind.LIGHT, Kind.HEAT, Kind.COOKER, Kind.OTHER})
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +42,7 @@ class Device:
     rcd_ma: int = 0
     rcd_series: str = ""
     arc: bool = False
+    magnetic: bool = False  # только электромагнитный расцепитель
 
     @property
     def label(self) -> str:
@@ -72,10 +74,16 @@ class Cable:
     cores: int
     mm2: float
     parallel: int
+    build: str = "multi"
 
     @property
     def size(self) -> str:
+        if self.build == "busbar":
+            return f"{busbar_rated(self.mm2)} А"
         size = f"{self.cores}×{self.mm2:g}".replace(".", ",")
+        if self.build == "single":
+            size = f"{self.cores}×(1×{self.mm2:g})"
+            return f"{self.parallel}×{size}" if self.parallel > 1 else size
         return f"{self.parallel}×({size})" if self.parallel > 1 else size
 
 
@@ -124,6 +132,10 @@ class Duty:
     arc_protection: bool
     brands: tuple[str, ...]  # марки, которые можно рассматривать, по порядку
     series: tuple[str, ...]  # серии автоматов
+    build: str = "multi"  # у однофазной линии всегда многожильный кабель
+    grouped: int = 1  # кабелей рядом в лотке или коробе
+    lowest_mm2: float = 0.0  # наименьшее сечение, принятое в отделе
+    magnetic: bool = False  # нужен автомат без теплового расцепителя
     near_m: float | None = None  # ближнее ответвление стояка
     moment_m: float | None = None  # приведённая длина
 
@@ -168,12 +180,20 @@ def choose(duty: Duty, project: Project) -> Choice:
         first = first or tried
         if best is not None:
             found.append(best)
+        elif _hopeless(duty, device, project):
+            break
         if len(found) == OPTIONS:
             break
     if not found:
         return _least_bad(duty, project, first)
     texts = tuple(f"{c.device.label}, {c.cable.brand} {c.cable.size}" for c in found)
     return replace(found[0], options=texts)
+
+
+def _hopeless(duty: Duty, device: Device, project: Project) -> bool:
+    """Потери напряжения от автомата не зависят: если их не проходит самый толстый кабель, номинал не поможет."""
+    thickest = max((c for brand in duty.brands for c in _cables(duty, brand)), key=lambda c: (c.mm2 * c.parallel, c.metal == "cu"))
+    return any(c.key == "drop" for c in _evaluate(duty, device, thickest, project).failed)
 
 
 def _best_cable(duty: Duty, device: Device, project: Project) -> tuple[Choice | None, Choice | None]:
@@ -210,13 +230,13 @@ def offers(duty: Duty, project: Project, current: Choice) -> tuple[list[Offer], 
         best = None if duty.line.cable_mm2 else _best_cable(duty, device, project)[0]
         return best or _evaluate(duty, device, current.cable, project)
 
-    near = (_rated_device(duty, a) for a in _ratings(duty.series) if current.device.rated_a / 4 <= a <= current.device.rated_a * 4)
+    near = (_rated_device(duty, a) for a in _ratings(duty) if current.device.rated_a / 4 <= a <= current.device.rated_a * 4)
     devices = [offer(with_device(d)) for d in near if d.poles <= max(current.device.poles, 3 if duty.phase is Phase.ABC else 2)]
     cables = [
         offer(_evaluate(duty, current.device, cable, project))
         for brand in dict.fromkeys((current.cable.brand, *duty.brands))
         for cable in _cables(duty, brand, forced=True)
-        if cable.parallel == 1 or cable == current.cable
+        if (cable.parallel == 1 and cable.mm2 >= 1.5) or cable == current.cable
     ]
     return devices, cables
 
@@ -234,7 +254,7 @@ def _lower_first(text: str) -> str:
 def _least_bad(duty: Duty, project: Project, first: Choice | None) -> Choice:
     """Решения нет: показать ближайший вариант, проверки назовут причину."""
     if first is None:
-        first = _evaluate(duty, _rated_device(duty, table("devices")["breakers"][-1]["rated"][-1]), next(_cables(duty, duty.brands[0])), project)
+        first = _evaluate(duty, _largest(duty), next(_cables(duty, duty.brands[0])), project)
     variants = [_evaluate(duty, first.device, cable, project) for brand in duty.brands for cable in _cables(duty, brand)]
     best = min(variants, key=lambda c: (len(c.failed), c.cable.parallel, c.cable.mm2), default=first)
     return replace(best, decided_by="подходящего варианта нет")
@@ -242,7 +262,7 @@ def _least_bad(duty: Duty, project: Project, first: Choice | None) -> Choice:
 
 def _manual(duty: Duty, project: Project) -> Choice:
     line = duty.line
-    devices = [_rated_device(duty, line.device_a)] if line.device_a else list(_devices(duty))
+    devices = [_rated_device(duty, line.device_a)] if line.device_a else list(_devices(duty)) or [_largest(duty)]
     wanted = line.cable_mm2
     cables = [c for brand in duty.brands for c in _cables(duty, brand, forced=bool(wanted)) if not wanted or c.mm2 == wanted]
     if not cables:  # у алюминия нет самых малых сечений
@@ -258,13 +278,35 @@ def _manual(duty: Duty, project: Project) -> Choice:
 
 def _devices(duty: Duty) -> Iterator[Device]:
     need = _needed_rating(duty)
-    for rated in _ratings(duty.series):
+    for rated in _ratings(duty):
         if rated >= need - 1e-9:
             yield _rated_device(duty, rated)
 
 
-def _ratings(series: tuple[str, ...]) -> list[int]:
-    return sorted({a for b in table("devices")["breakers"] if b["series"] in series for a in b["rated"]})
+def _largest(duty: Duty) -> Device:
+    """Отмеченные серии не тянут такой ток: берётся самый крупный из них, а проверка назовёт нехватку."""
+    return _rated_device(duty, _ratings(duty)[-1])
+
+
+def _catalog(duty: Duty) -> list[dict[str, Any]]:
+    """Серии, из которых можно выбирать для этой линии.
+
+    Без теплового расцепителя — своя серия; крупнее неё есть только ВА88, об этом скажет проверка.
+    """
+    breakers = table("devices")["breakers"]
+    if duty.magnetic:
+        return [b for b in breakers if b.get("magnetic") or b["type"] == "moulded"]
+    return [b for b in breakers if b["series"] in duty.series]
+
+
+def _ratings(duty: Duty) -> list[int]:
+    return sorted({a for b in _catalog(duty) for a in _rated(b, duty)})
+
+
+def _rated(breaker: dict[str, Any], duty: Duty) -> list[int]:
+    single = duty.phase is not Phase.ABC and "single_rated" in breaker
+    rated: list[int] = breaker["single_rated" if single else "rated"]
+    return rated
 
 
 def _needed_rating(duty: Duty) -> float:
@@ -288,17 +330,18 @@ def _rated_device(duty: Duty, rated: int) -> Device:
     rcbo = data["rcbo"]
     if rcd and not three and rated in rcbo["rated"] and rcbo["icu_ka"] >= ik_ka:
         return Device(rcbo["series"], rated, "C", 2, rcbo["icu_ka"], False, 30, arc=arc)
-    allowed = [b for b in data["breakers"] if b["series"] in duty.series]
-    fitting = [b for b in allowed if rated in b["rated"]] or [b for b in data["breakers"] if rated in b["rated"]]
+    everything = [b for b in data["breakers"] if not b.get("magnetic")]
+    fitting = [b for b in _catalog(duty) if rated in _rated(b, duty)] or [b for b in everything if rated in b["rated"]]
     if not fitting:  # номинал инженера вне каталога: ближайшая серия, проверку покажет отчёт
-        fitting = [min(data["breakers"], key=lambda b: min(abs(rated - a) for a in b["rated"]))]
+        fitting = [min(everything, key=lambda b: min(abs(rated - a) for a in b["rated"]))]
     series = next((b for b in fitting if b["icu_ka"] >= ik_ka * (1 - 1e-9)), fitting[-1])
     moulded = series["type"] == "moulded"
     if not moulded and curve not in series["curves"]:
         curve = "C"
     poles = 3 if three or moulded else 2 if duty.kind is Kind.FLATS else 1  # ввод квартиры — двухполюсный
     rcd_series = data["rcd"]["series"] if rcd else ""
-    return Device(series["series"], rated, "" if moulded else curve, poles, series["icu_ka"], moulded, 30 if rcd else 0, rcd_series, arc)
+    magnetic = bool(series.get("magnetic"))
+    return Device(series["series"], rated, "" if moulded else curve, poles, series["icu_ka"], moulded, 30 if rcd else 0, rcd_series, arc, magnetic)
 
 
 def _start_ka(duty: Duty) -> float:
@@ -313,19 +356,30 @@ def brand_data(name: str) -> dict[str, Any]:
 
 def _cables(duty: Duty, brand: str, *, forced: bool = False) -> Iterator[Cable]:
     """Сечения марки по возрастанию. forced — вместе с теми, что меньше наименьшего по норме."""
+    build = duty.build
+    if build == "busbar":
+        bus = table("busbars")
+        yield from (Cable(bus["series"], "al", False, 5, mm2, 1, build) for mm2 in bus["section_mm2"])
+        return
     info = brand_data(brand)
     metal, fire = info["metal"], info["fire"]
-    lowest = 0.0 if forced else min_section(duty, metal)
+    lowest = 0.0 if forced else max(min_section(duty, metal), duty.lowest_mm2 if metal == "cu" else 0.0)
     cores = 3 if duty.phase is not Phase.ABC else 4 if duty.kind in (Kind.MOTOR, Kind.FIRE) else 5
     data = table("cables_50571")
-    sizes = [s for s, amps in zip(data["sections"], data["three_loaded"][metal]["E"], strict=True) if amps is not None]
+    column = "F" if build == "single" else "E"
+    sizes = [s for s, amps in zip(data["sections"], data["three_loaded"][metal][column], strict=True) if amps is not None]
     for size in sizes:
         if size >= lowest:
-            yield Cable(brand, metal, fire, cores, size, 1)
+            yield Cable(brand, metal, fire, cores, size, 1, build)
     for parallel in range(2, MAX_PARALLEL + 1):
         for size in sizes:
             if size >= PARALLEL_FROM_MM2:
-                yield Cable(brand, metal, fire, cores, size, parallel)
+                yield Cable(brand, metal, fire, cores, size, parallel, build)
+
+
+def busbar_rated(mm2: float) -> int:
+    bus = table("busbars")
+    return int(bus["rated"][bus["section_mm2"].index(mm2)])
 
 
 def min_section(duty: Duty, metal: str) -> float:
@@ -335,7 +389,9 @@ def min_section(duty: Duty, metal: str) -> float:
         lowest = data["riser_electric" if duty.electric_stove else "riser_gas"]
     elif duty.kind in (Kind.LIGHT, Kind.EMERGENCY):
         lowest = data["light"]
-    elif duty.kind is None or duty.kind in (Kind.SOCKET, Kind.CLEANING, Kind.HEAT):
+    elif duty.kind is Kind.COOKER and duty.phase is not Phase.ABC:
+        lowest = data["cooker"]
+    elif duty.kind is None or duty.kind in (Kind.SOCKET, Kind.CLEANING, Kind.HEAT, Kind.COOKER):
         lowest = data["socket"]
     else:
         lowest = data["light"]
@@ -345,13 +401,19 @@ def min_section(duty: Duty, metal: str) -> float:
 # --- условия --------------------------------------------------------------------------------------------------------
 
 
-def ampacity(line: Line, cable: Cable, phase: Phase) -> float:
+def ampacity(duty: Duty, cable: Cable) -> float:
     """Допустимый ток по самому тяжёлому участку трассы."""
-    methods = {s.method for s in line.route if s.length_m} or {s.method for s in line.route}
-    return min(_method_ampacity(method, line, cable, phase) for method in methods)
+    if cable.build == "busbar":
+        return float(busbar_rated(cable.mm2))
+    route = [s for s in duty.line.route if s.length_m] or duty.line.route
+    return min(_method_ampacity(s, duty, cable) for s in route)
 
 
-def _method_ampacity(method: str, line: Line, cable: Cable, phase: Phase) -> float:
+def _method_ampacity(segment: Segment, duty: Duty, cable: Cable) -> float:
+    line, phase = duty.line, duty.phase
+    method = segment.method
+    if cable.build == "single" and method == "E":
+        method = "F"
     data = table("cables_50571")
     index = data["sections"].index(cable.mm2)
     base = data["three_loaded" if phase is Phase.ABC else "two_loaded"][cable.metal][method][index]
@@ -360,8 +422,10 @@ def _method_ampacity(method: str, line: Line, cable: Cable, phase: Phase) -> flo
     temperature = data["ground_temperature" if method == "D1" else "air_temperature"]
     grouping = data["grouping"]
     # Параллельные кабели греют друг друга, поэтому входят в число цепей группы.
-    count = max(line.grouped, cable.parallel)
-    k_group = interpolate(grouping["n"], grouping["tray" if method == "E" else "bunched"], count)
+    # В лотке и коробе рядом лежат кабели щита, в трубе и по стене — только то, что указано у самой линии.
+    neighbours = duty.grouped if segment.way in SHARED_WAYS else line.grouped or 1
+    count = max(neighbours, cable.parallel)
+    k_group = interpolate(grouping["n"], grouping["tray" if method in ("E", "F") else "bunched"], count)
     return float(base * interpolate(temperature["c"], temperature["k"], line.ambient_c) * k_group * cable.parallel)
 
 
@@ -369,22 +433,21 @@ def _evaluate(duty: Duty, device: Device, cable: Cable, project: Project) -> Cho
     settings = project.settings
     line = duty.line
     volts = duty.fault_v
-    own = fault.cable(cable.mm2, cable.metal, line.length_m, cable.parallel, settings, duty.near_m)
+    own = fault.cable(cable.mm2, cable.metal, line.length_m, cable.parallel, settings, duty.near_m, cable.build)
     end = duty.upstream + own
     ik3 = duty.upstream.high.three_phase_ka(volts)
     ik_start = _start_ka(duty)
     with_arc = end.low.plus_resistance(settings.arc_mohm)
     ik1_end = with_arc.single_phase_ka(volts) * 1000
-    r, x = fault.cable_ohm_per_km(cable.mm2, cable.metal, settings.hot_c)
+    r, x = fault.cable_ohm_per_km(cable.mm2, cable.metal, settings.hot_c, cable.build)
     moment = next(m for m in (line.moment_length_m, duty.moment_m, line.length_m) if m is not None)
     drop = voltage.drop_percent(duty.p_kw, duty.q_kvar, r / cable.parallel, x / cable.parallel, moment, duty.phase, settings)
-    amps = ampacity(line, cable, duty.phase)
+    amps = ampacity(duty, cable)
     conditions = [
         Condition("rated", "Расчётный ток не больше номинала", duty.current_a, device.rated_a, "А", True, "ГОСТ Р 50571.4.43, п. 433.1"),
         Condition("overload", "Номинал не больше допустимого тока кабеля", device.rated_a, amps, "А", True, "ГОСТ Р 50571.4.43, п. 433.1"),
-        Condition("section", "Наименьшее сечение", cable.mm2, min_section(duty, cable.metal), "мм²", False, "СП 256, табл. 15.3"),
         Condition("breaking", "Отключающая способность", device.icu_ka, ik_start, "кА", False, "ГОСТ Р 50571.4.43, п. 434.5.1"),
-        _thermal(device, cable, ik_start),
+        *_strength(duty, device, cable, ik_start),
         _shutdown(device, ik1_end),
         Condition("drop", "Потеря напряжения", drop if duty.kind is None else duty.drop_before + drop, duty.drop_limit, "%", True, "СП 256, п. 8.23"),
     ]
@@ -409,6 +472,15 @@ def _shutdown(device: Device, ik1_end_a: float) -> Condition:
     limit = FINAL_TIME_S if device.rated_a <= FINAL_MAX_A else FEEDER_TIME_S
     text = f"Отключение КЗ в конце линии не дольше {limit:g} с".replace(".", ",")
     return Condition("shutdown", text, ik1_end_a, device.trip_high_a, "А", False, "ПУЭ, п. 1.7.79")
+
+
+def _strength(duty: Duty, device: Device, cable: Cable, ik_ka: float) -> list[Condition]:
+    if cable.build == "busbar":
+        bus = table("busbars")
+        limit = bus["ik_ka"][bus["section_mm2"].index(cable.mm2)]
+        return [Condition("busbar", "Стойкость шинопровода к току КЗ", ik_ka, limit, "кА", True, bus["meta"]["document"])]
+    lowest = min_section(duty, cable.metal)
+    return [Condition("section", "Наименьшее сечение", cable.mm2, lowest, "мм²", False, "СП 256, табл. 15.3 и п. 10.2"), _thermal(device, cable, ik_ka)]
 
 
 def _thermal(device: Device, cable: Cable, ik_ka: float) -> Condition:

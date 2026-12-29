@@ -8,7 +8,7 @@ from eom_core.model import Phase
 from eom_core.protocol import num
 
 from .sheet import NORMAL, Hit, Sheet
-from .tables import route_text
+from .tables import floor_tap, route_text
 
 CENTER_X, TOP_Y = 132.0, 262.0
 WIRES = ("L1", "L2", "L3", "N", "PE")
@@ -16,7 +16,7 @@ WIRE_STEP = 5.0
 BRANCH_STEP = 25.0
 REACH = 92.0
 TABLE_X, TABLE_TOP = 262.0, 262.0
-MIN_COLUMN, MAX_COLUMN = 11.0, 18.0
+MIN_COLUMN, MAX_COLUMN = 9.5, 18.0
 
 
 def draw(result: Result, item: BoardResult) -> list[Sheet]:
@@ -48,6 +48,8 @@ def _riser(sheet: Sheet, result: Result, item: BoardResult, bottom: float) -> No
     cable = f"{line.choice.cable.brand} {line.choice.cable.size}"
     sheet.text(f"Стояк от {parent.name}, QF{line.number}: {line.choice.device.series} {line.choice.device.label}", CENTER_X + 14, bottom - 3, 2.8)
     sheet.text(cable, CENTER_X + 14, bottom - 8, 2.8)
+    if line.choice.cable.build == "busbar":
+        sheet.text(f"Ответвительные коробки: 3P {floor_tap(result, item.board)} А на каждый щит", CENTER_X + 14, bottom - 18, 2.8)
     sheet.text(f"{num(feeder.length_m, 1)} м до верхнего щита, {route_text(feeder)}", CENTER_X + 14, bottom - 13, 2.8)
     for i, field in enumerate(("device", "cable", "length")):
         sheet.hits.append(Hit("cell", feeder.id, CENTER_X + 13, bottom - 4.5 - 5 * i, 100, 5, field))

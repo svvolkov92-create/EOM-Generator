@@ -23,7 +23,14 @@ const DEFAULTS = {
   reserved: false,
   moment_length_m: null,
   ambient_c: 25,
-  grouped: 1,
+  grouped: null,
+  build: 'multi',
+  panel_id: null,
+  level: '',
+  position: '',
+  origin: '',
+  control: '',
+  control_m: 0,
   brand: null,
   fixed: null,
   arc: null,
@@ -50,6 +57,20 @@ const consumer = kind => ({
   reserve: false,
   fire_safety: false,
   off_in_fire: false,
+  safety_system: false,
+  overload_known: false,
+});
+
+export const emptyBoard = (id, name, role = 'board') => ({
+  id,
+  name,
+  lines: [],
+  floors: [],
+  role,
+  grouped: null,
+  meter: false,
+  tenant: false,
+  enclosure: '',
 });
 
 export async function attempt(work) {
@@ -64,6 +85,10 @@ export async function attempt(work) {
 export function addLine(boardId = state.board) {
   const id = newId('l');
   const board = boardOf(boardId);
+  if (board.floors.length && board.lines.length >= 12) {
+    toast('В этажном щите не больше 12 квартир. Добавьте на этаж второй щит.');
+    return;
+  }
   const phase = state.result?.boards[boardId]?.phase ?? 'ABC';
   const line = {
     ...DEFAULTS,
@@ -74,6 +99,7 @@ export function addLine(boardId = state.board) {
     phase: phase === 'ABC' ? 'A' : phase,
     route: route(20),
   };
+  if (board.role === 'flat') Object.assign(line, {name: 'Новая группа', load: consumer('socket'), route: route(15, 'pvc')});
   if (board.floors.length) {
     const last = board.lines.at(-1);
     Object.assign(line, {name: `Квартира ${board.lines.length + 1}`, load: consumer('flats'), phase: 'ABC'[board.lines.length % 3]});
@@ -93,7 +119,7 @@ export function addBoard(parentId) {
   const line = newId('l');
   const phase = state.result?.boards[parentId]?.phase ?? 'ABC';
   change(project => {
-    project.boards.push({id, name, lines: [], floors: []});
+    project.boards.push(emptyBoard(id, name));
     boardOf(parentId).lines.push({...DEFAULTS, id: line, name: `Питание щита ${name}`, board_id: id, load: null, phase, route: route(10)});
   });
   state.folded.delete(parentId);
@@ -180,6 +206,11 @@ function freeName(name, used) {
 }
 
 function mayHold(board, line) {
+  if (board.role === 'flat') {
+    if (line?.load && line.load.kind !== 'flats') return true;
+    toast('В квартирном щите — только групповые линии квартиры.');
+    return false;
+  }
   if (!board.floors.length || (line?.load?.kind === 'flats' && line.load.qty === 1)) return true;
   toast('В этажном щите могут быть только линии к квартирам.');
   return false;
@@ -231,6 +262,11 @@ export async function balance(boardId = state.board) {
   toast('Фазы разложены в этом щите и во всех щитах ниже');
 }
 
+/** Сечения кабеля и шинопровода разные, поэтому прежний ручной выбор сбрасывается. */
+export function setBuild(id, build) {
+  change(() => Object.assign(lineOf(id), {build, cable_mm2: null, brand: null, ...(lineOf(id).device_a ? {} : {override_reason: ''})}));
+}
+
 export function setKind(id, kind) {
   change(() => {
     const line = lineOf(id);
@@ -264,10 +300,54 @@ export async function createNew() {
   const project = await attempt(() => call('example'));
   if (!project) return;
   if (choice === 'empty') {
-    project.boards = [{id: 'vru', name: 'ВРУ', lines: [], floors: []}];
+    project.boards = [emptyBoard('vru', 'ВРУ')];
+    project.extras = [];
     Object.assign(project.info, {name: 'Новый объект', code: '', allowed_kw: null});
   }
-  await load(project, null);
+  await load(await withOffice(project), null);
+}
+
+// --- настройки отдела ----------------------------------------------------------------------------------------------
+
+const OFFICE = 'eom-office';
+const OFFICE_SETTINGS = [
+  'cables',
+  'breakers',
+  'root_breakers',
+  'light_mm2',
+  'socket_mm2',
+  'cable_spare',
+  'spare_slots',
+  'pipe_step_m',
+  'step',
+  'arc_protection',
+];
+const OFFICE_INFO = ['company', 'author', 'checker', 'chief'];
+const part = (source, names) => Object.fromEntries(names.map(name => [name, source[name]]));
+
+export function saveOffice() {
+  const {settings, info} = state.project;
+  try {
+    localStorage.setItem(OFFICE, JSON.stringify({settings: part(settings, OFFICE_SETTINGS), info: part(info, OFFICE_INFO)}));
+    toast('Настройки отдела сохранены: с них начнётся каждый новый проект на этом компьютере');
+  } catch {
+    toast('Не сохранено: хранилище программы недоступно.');
+  }
+}
+
+/** Новый проект с настройками отдела. Если они от прежней версии и не подходят, проект остаётся как есть. */
+async function withOffice(project) {
+  try {
+    const office = JSON.parse(localStorage.getItem(OFFICE));
+    if (!office) return project;
+    const next = structuredClone(project);
+    Object.assign(next.settings, office.settings);
+    Object.assign(next.info, office.info);
+    return await call('restore', {project: next});
+  } catch {
+    toast('Настройки отдела не подошли к этой версии. Сохраните их заново.');
+    return project;
+  }
 }
 
 export async function openFile() {
@@ -334,6 +414,36 @@ export function foldAll() {
   const nested = state.project.boards.slice(1).map(b => b.id);
   state.folded = new Set(state.folded.size ? [] : nested);
   select({});
+}
+
+// --- квартирные щиты и свои позиции ----------------------------------------------------------------------------------
+
+export function addPanel() {
+  const id = newId('b');
+  const names = new Set(state.project.boards.map(b => b.name));
+  const name = names.has('ЩК') ? freeName('ЩК', names) : 'ЩК';
+  change(project => project.boards.push(emptyBoard(id, name, 'flat')));
+  select({page: 'board', board: id, line: null, sheet: 0});
+}
+
+export function removePanel(id) {
+  const {name} = boardOf(id);
+  change(project => {
+    project.boards = project.boards.filter(b => b.id !== id);
+    for (const line of project.boards.flatMap(b => b.lines)) if (line.panel_id === id) line.panel_id = null;
+  });
+  select({page: 'tree', board: root().id, line: null, sheet: 0});
+  toast(`${name} удалён. Вернуть — «Отменить».`);
+}
+
+export function addExtra() {
+  change(project =>
+    project.extras.push({group: 'Материалы', name: 'Новая позиция', mark: '', code: '', maker: '', unit: 'шт.', qty: 1, note: ''}),
+  );
+}
+
+export function removeExtra(index) {
+  change(project => project.extras.splice(Number(index), 1));
 }
 
 /** Щит, к которому относится выделение в дереве. */

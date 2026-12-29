@@ -1,9 +1,9 @@
 // Окна с вопросами: подбор по маркам, анкета этажных щитов, свойства щита и линии, перенос.
-import {moveLine, removeBoard, removeLine, setKind} from './actions.js';
+import {attempt, moveLine, removeBoard, removeLine, setKind} from './actions.js';
 import {$, ask, h, options, toast} from './dom.js';
-import {call} from './host.js';
+import {call, pickFolder, pickTable} from './host.js';
 import {below, boardOf, change, feeders, isManual, lineOf, ownerOf, pathTo, root, select, state} from './state.js';
-import {KINDS, num, parse, PHASES, typed} from './words.js';
+import {BUILDS, KINDS, num, parse, PHASES, typed} from './words.js';
 
 const CANCEL = ['', 'Отмена'];
 const field = (title, control, note) => h('label', {class: 'fr'}, h('span', {}, title, note && h('small', {}, note)), control);
@@ -61,14 +61,15 @@ export async function autoSelect(scopeLine = null) {
       ),
     ),
   );
-  const series = state.catalog.breakers.map(b =>
-    h(
-      'label',
-      {class: 'chkl'},
-      h('input', {type: 'checkbox', name: 'series', value: b.series, checked: settings.breakers.includes(b.series)}),
-      `${b.series}, до ${b.rated.at(-1)} А, ${num(b.icu_ka)} кА`,
-    ),
-  );
+  const series = (name, chosen) =>
+    state.catalog.breakers.map(b =>
+      h(
+        'label',
+        {class: 'chkl'},
+        h('input', {type: 'checkbox', name, value: b.series, checked: chosen.includes(b.series)}),
+        `${b.series}, до ${b.rated.at(-1)} А, ${num(b.icu_ka)} кА`,
+      ),
+    );
   const line = scopeLine && lineOf(scopeLine);
   const branch = line?.board_id ? below(boardOf(line.board_id)) : [];
   const scopes = {
@@ -109,7 +110,12 @@ export async function autoSelect(scopeLine = null) {
         h('tbody', {}, brands),
       ),
     ),
-    h('fieldset', {class: 'fs2'}, h('legend', {}, 'Серии автоматов'), h('div', {class: 'cols'}, series)),
+    h(
+      'div',
+      {class: 'two'},
+      h('fieldset', {class: 'fs2'}, h('legend', {}, 'Автоматы в ВРУ'), series('rootSeries', settings.root_breakers)),
+      h('fieldset', {class: 'fs2'}, h('legend', {}, 'Автоматы в остальных щитах'), series('series', settings.breakers)),
+    ),
     field(
       'Решения, принятые вручную',
       h('select', {class: 'inp', name: 'scope'}, options(pairs, line && isManual(line) ? Object.keys(scopes).at(-1) : 'none')),
@@ -119,7 +125,9 @@ export async function autoSelect(scopeLine = null) {
   const watch = () => {
     const form = $('#dialog form');
     const data = new FormData(form);
-    const empty = [...GROUPS, ['series', 'Серии автоматов']].filter(([name]) => !data.has(name)).map(([, title]) => title.toLowerCase());
+    const empty = [...GROUPS, ['rootSeries', 'Автоматы в ВРУ'], ['series', 'Автоматы в остальных щитах']]
+      .filter(([name]) => !data.has(name))
+      .map(([, title]) => title.toLowerCase());
     problem.textContent = empty.length ? `Отметьте хотя бы одну позицию: ${empty.join(', ')}.` : '';
     $('.btn.pri', form).disabled = empty.length > 0;
   };
@@ -130,6 +138,7 @@ export async function autoSelect(scopeLine = null) {
   change(project => {
     project.settings.cables = Object.fromEntries(GROUPS.map(([group]) => [group, fields.getAll(group)]));
     project.settings.breakers = fields.getAll('series');
+    project.settings.root_breakers = fields.getAll('rootSeries');
     for (const x of scopes[fields.get('scope')]) Object.assign(x, {device_a: null, cable_mm2: null, brand: null, override_reason: ''});
   });
   const left = scopes.all.filter(isManual).length;
@@ -185,6 +194,7 @@ export async function floorForm(parentId) {
         field('Этажей на одну линию', digits('floors_per_riser', 6)),
         field('Высота этажа, м', digits('floor_height_m', 3)),
         field('До щита первого этажа, м', digits('base_m', 30), 'по трассе от щита питания'),
+        field('Чем выполнен', list('riser_build', 'multi', Object.entries(BUILDS))),
         field('Прокладка стояка', list('riser_way', 'tray', ways)),
         field(
           'Марка стояка',
@@ -196,6 +206,14 @@ export async function floorForm(parentId) {
         field('Длина, м', digits('flat_line_m', 10)),
         field('Прокладка', list('flat_way', 'pvc', ways)),
         field('Диаметр трубы, мм', digits('flat_diameter_mm', 32)),
+        field(
+          'Квартирный щит',
+          list('panel', 'full', [
+            ['full', 'ЩК с разводкой'],
+            ['bare', 'ЩК без разводки'],
+            ['', 'не показывать'],
+          ]),
+        ),
         tick('three_phase_flats', 'Трёхфазный ввод', false),
         tick('arc', 'УЗДП в этажном щите', true),
         old && tick('replace_flats', 'Убрать прежние квартиры и стояки у этого щита', true),
@@ -250,7 +268,10 @@ export async function floorForm(parentId) {
   const {choice, fields} = await waiting;
   turn += 1;
   if (!choice || !made) return;
-  change(project => (project.boards = made.project.boards));
+  change(project => {
+    project.boards = made.project.boards;
+    project.info.levels = made.project.info.levels;
+  });
   const first = made.project.boards.find(b => b.floors.some(f => f.name === made.names[0]));
   state.folded.delete(fields.get('parent_id'));
   select({page: 'board', board: first.id, line: null, sheet: 0});
@@ -346,3 +367,107 @@ export const pathText = board =>
   pathTo(board)
     .map(b => b.name)
     .join(' › ');
+
+// --- нагрузки из Excel ----------------------------------------------------------------------------------------------
+
+const STATUS = {new: 'новая', changed: 'изменена', same: 'без изменений', error: 'ошибка'};
+
+/** Файл сравнивается с проектом, и только после просмотра нагрузки попадают в него. */
+export async function importLoads() {
+  const source = h('input', {class: 'inp', name: 'source', value: 'ОВ', maxlength: 40, autocomplete: 'off'});
+  const start = await ask(
+    'Нагрузки из Excel',
+    [
+      h('p', {}, 'Шаблон уже содержит графы, виды нагрузки и щиты проекта. Подойдёт и своя таблица с такими же заголовками.'),
+      field('Чьё задание', source, 'ОВ, ВК, ТХ. По разделу узнаётся повторная загрузка'),
+    ],
+    [CANCEL, ['template', 'Сохранить шаблон…'], ['file', 'Выбрать файл…', true]],
+  );
+  if (!start.choice) return;
+  if (start.choice === 'template') {
+    const folder = await pickFolder();
+    const done = folder && (await attempt(() => call('import_template', {project: state.project, folder})));
+    if (done) toast(`Шаблон записан: ${done.path}`);
+    return;
+  }
+  const path = await pickTable();
+  if (path) await previewLoads(path, start.fields.get('source').trim());
+}
+
+async function previewLoads(path, source) {
+  const read = options =>
+    attempt(() => call('import_loads', {project: state.project, path, source, create_boards: options.boards, drop_missing: options.drop}));
+  let made = await read({boards: false, drop: false});
+  if (!made) return;
+  const area = h('div', {class: 'dlgb0'});
+  const show = () => {
+    const count = status => made.rows.filter(r => r.status === status).length;
+    const useful = count('new') + count('changed') + (made.removed.length && $('#dialog [name=drop]')?.checked ? 1 : 0);
+    area.replaceChildren(
+      h('p', {}, `Новых ${count('new')}, изменённых ${count('changed')}, без изменений ${count('same')}, с ошибками ${count('error')}.`),
+      h(
+        'div',
+        {class: 'card preview'},
+        h(
+          'table',
+          {class: 'ro wide'},
+          h(
+            'thead',
+            {},
+            h(
+              'tr',
+              {},
+              ['Строка', 'Поз.', 'Наименование', 'Щит', 'Что будет'].map(t => h('th', {}, t)),
+            ),
+          ),
+          h(
+            'tbody',
+            {},
+            made.rows.map(r =>
+              h(
+                'tr',
+                {class: `st-${r.status}`},
+                h('td', {class: 'n'}, r.row),
+                h('td', {}, r.position),
+                h('td', {class: 'w'}, r.name),
+                h('td', {}, r.board),
+                h(
+                  'td',
+                  {class: 'w'},
+                  h('b', {}, STATUS[r.status]),
+                  [...r.problems, ...r.changes].length ? `: ${[...r.problems, ...r.changes].join('; ')}` : '',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      made.removed.length ? h('p', {class: 'note'}, `Нет в файле, но есть в проекте: ${made.removed.join(', ')}.`) : '',
+    );
+    const ok = $('#dialog .btn.pri');
+    if (ok) ok.disabled = !useful;
+  };
+  const boards = tick('boards', 'Создать недостающие щиты с питанием от ВРУ', false);
+  const drop = tick('drop', 'Удалить из проекта то, чего нет в файле', false);
+  const waiting = ask(`Нагрузки раздела ${source}`, [area, boards, drop], [CANCEL, ['ok', 'Загрузить', true]], true);
+  show();
+  for (const node of [boards, drop]) {
+    node.addEventListener('change', async () => {
+      const next = await call('import_loads', {
+        project: state.project,
+        path,
+        source,
+        create_boards: $('input', boards).checked,
+        drop_missing: $('input', drop).checked,
+      }).catch(error => toast(error.message));
+      if (next) made = next;
+      show();
+    });
+  }
+  const {choice} = await waiting;
+  if (!choice) return;
+  const loaded = made.rows.filter(r => r.status === 'new' || r.status === 'changed').length;
+  change(project => (project.boards = made.project.boards));
+  select({page: 'tree', line: null});
+  toast(`Загружено линий: ${loaded}. Отменить — Ctrl+Z.`);
+}

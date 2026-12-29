@@ -9,12 +9,16 @@ export const KINDS = {
   motor: 'Насос, вентилятор',
   lift: 'Лифт',
   heat: 'Электронагрев',
+  cooker: 'Электроплита',
   fire: 'Противопожарное устройство',
   builtin: 'Встроенное помещение',
   other: 'Прочее',
 };
 export const STOVES = {electric: 'электроплиты', gas: 'природный газ', lpg: 'сжиженный газ', cottage: 'летние домики'};
 export const MODES = {normal: 'Рабочий режим', one_input: 'Работа от одного ввода', fire: 'Режим «пожар»'};
+export const BUILDS = {multi: 'многожильный кабель', single: 'одножильные кабели', busbar: 'шинопровод'};
+export const CONTROLS = {'': 'без управления', photo: 'фотореле', sensor: 'датчик движения', contactor: 'контактор'};
+export const ROLES = {board: 'обычный щит', fire: 'панель ПЭСПЗ'};
 export const PHASES = [
   ['ABC', 'ABC'],
   ['A', 'A'],
