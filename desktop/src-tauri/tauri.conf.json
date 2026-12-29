@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ЭОМ-Конструктор",
+  "mainBinaryName": "eom-constructor",
+  "version": "0.1.0",
+  "identifier": "ru.tandem.eom-constructor",
+  "build": {"frontendDist": "../ui"},
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "ЭОМ-Конструктор",
+        "width": 1480,
+        "height": 920,
+        "minWidth": 1000,
+        "minHeight": 640,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "ПМ «Тандем»",
+    "shortDescription": "Расчёты и документы раздела ЭОМ",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
+    "resources": {"binaries/engine/": "engine/"},
+    "windows": {
+      "webviewInstallMode": {"type": "downloadBootstrapper"},
+      "nsis": {"installMode": "currentUser", "installerHooks": "./windows/hooks.nsh", "languages": ["Russian"]}
+    }
+  }
+}

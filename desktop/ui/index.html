@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ЭОМ-Конструктор</title>
+    <link rel="stylesheet" href="app.css" />
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <div class="logo" aria-hidden="true">ЭОМ</div>
+        <div class="toolbar">
+          <button class="btn" data-act="new">Новый</button>
+          <button class="btn" data-act="open">Открыть…</button>
+          <button class="btn" data-act="save">Сохранить</button>
+          <button class="btn" data-act="saveAs">Сохранить как…</button>
+        </div>
+        <div class="ttl"><b id="title"></b><span id="subtitle"></span></div>
+        <div class="seg" id="modes" role="group" aria-label="Режим окна">
+          <button data-mode="data">Данные</button><button data-mode="split">Вместе</button><button data-mode="scheme">Схема</button>
+        </div>
+        <button class="btn" data-act="undo" id="undo" title="Ctrl+Z">Отменить</button>
+        <button class="btn" data-act="redo" id="redo" title="Ctrl+Y">Повторить</button>
+        <button class="btn pri" data-page="release">Выпуск</button>
+      </header>
+      <div class="problem" id="problem" role="alert" hidden></div>
+      <div class="body">
+        <nav id="nav" aria-label="Разделы"></nav>
+        <div class="work" id="work">
+          <main class="data" id="page"></main>
+          <section class="pane" id="pane" aria-label="Схема">
+            <div class="ph2">
+              <b id="sheetTitle"></b><span class="seg" id="sheetTabs"></span><span class="st" id="sheetInfo"></span>
+              <button class="btn sm" data-zoom="-1" aria-label="Уменьшить">−</button>
+              <button class="btn sm" data-zoom="0">Вписать</button>
+              <button class="btn sm" data-zoom="1" aria-label="Увеличить">+</button>
+            </div>
+            <div class="pb">
+              <div class="view" id="view"></div>
+              <aside id="side" aria-label="Параметры линии"></aside>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <dialog id="dialog"></dialog>
+    <div class="toast" id="toast" role="status" hidden></div>
+  </body>
+</html>

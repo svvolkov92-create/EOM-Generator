@@ -13,6 +13,7 @@ from .core import Engine
 
 UI = Path(__file__).resolve().parents[1] / "desktop" / "ui"
 HOST = "127.0.0.1"
+CSP = json.loads((UI.parent / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["app"]["security"]["csp"]
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -41,6 +42,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP)
         super().end_headers()
 
     def log_message(self, *args: object) -> None:

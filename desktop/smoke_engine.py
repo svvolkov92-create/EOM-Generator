@@ -1,0 +1,35 @@
+"""Проверка собранного модуля: python desktop/smoke_engine.py путь/к/eom-engine(.exe)"""
+
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8")  # консоль Windows по умолчанию не UTF-8
+process = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+
+def call(cmd, **args):
+    process.stdin.write((json.dumps({"id": 1, "cmd": cmd, "args": args}) + "\n").encode())
+    process.stdin.flush()
+    answer = json.loads(process.stdout.readline())
+    assert answer["ok"], answer
+    return answer["result"]
+
+
+print("Ядро", call("ping")["version"])
+project = call("example")
+result = call("calculate", project=project)
+assert not [i for i in result["issues"] if i["level"] == "error"]
+assert call("sheet", sheet_id="tree")["svg"].startswith("<svg")
+with tempfile.TemporaryDirectory() as folder:
+    path = str(Path(folder) / "Проверка.eom")
+    call("save", project=project, path=path)
+    assert call("open", path=path) == project
+    written = call("export", project=project, folder=folder, kinds=["dxf", "xlsx", "docx"])["files"]
+    assert len(written) == 3
+    assert all(Path(f).stat().st_size > 1000 for f in written)
+process.stdin.close()
+assert process.wait(timeout=10) == 0
+print("Модуль работает: расчёт, схемы, документы")

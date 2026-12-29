@@ -1,0 +1,551 @@
+// Страницы: что инженер вводит и что получает.
+import {selectedBoard} from './actions.js';
+import {h, options} from './dom.js';
+import {below, boardOf, errors, feeders, lineOf, pathTo, root, state} from './state.js';
+import {KINDS, MODES, num, PHASES, typed} from './words.js';
+
+const input = (path, value, props = {}) =>
+  h('input', {class: 'inp', value: typed(value), data: {key: path, path, kind: 'number'}, inputmode: 'decimal', ...props});
+const textInput = (path, value, label) => h('input', {class: 'inp', value, data: {key: path, path, kind: 'text'}, 'aria-label': label});
+
+export const issuesOf = id => state.result?.issues.filter(i => i.board === id) ?? [];
+
+export function badge(issues) {
+  const bad = issues.filter(i => i.level === 'error').length;
+  if (bad) return h('span', {class: 'b e', title: 'Ошибки'}, bad);
+  return issues.length ? h('span', {class: 'b w', title: 'Предупреждения'}, issues.length) : null;
+}
+
+const heading = (title, text, ...buttons) =>
+  h('div', {class: 'ph'}, h('h1', {}, title), text && h('p', {}, text), h('div', {class: 'r'}, buttons));
+
+const table = (columns, rows, props = {class: 'ro'}) =>
+  h(
+    'div',
+    {class: 'card'},
+    h(
+      'table',
+      props,
+      h(
+        'thead',
+        {},
+        h(
+          'tr',
+          {},
+          columns.map(([title, right]) => h('th', {class: right && 'n'}, title)),
+        ),
+      ),
+      h('tbody', {}, rows),
+    ),
+  );
+
+// --- дерево ---------------------------------------------------------------------------------------------------------
+
+function tree() {
+  const boards = Object.values(state.result?.boards ?? {});
+  const depth = Math.max(0, ...boards.map(b => b.depth)) + 1;
+  return [
+    heading(
+      'Структура объекта',
+      `Щитов ${state.project.boards.length}, ступеней ${depth}`,
+      h(
+        'div',
+        {class: 'seg'},
+        h('button', {class: state.consumers && 'on', data: {consumers: '1'}}, 'С потребителями'),
+        h('button', {class: !state.consumers && 'on', data: {consumers: ''}}, 'Только щиты'),
+      ),
+      h('button', {class: 'btn sm', data: {act: 'fold'}}, state.folded.size ? 'Развернуть всё' : 'Свернуть всё'),
+      h('button', {class: 'btn sm pri', data: {act: 'addBoard'}}, `Добавить щит в ${boardOf(selectedBoard()).name}`),
+    ),
+    table(
+      [['Щит или потребитель'], ['Аппарат'], ['Кабель'], ['L, м', 1], ['Рр, кВт', 1], ['Iр, А', 1], ['ΔU от ВРУ, %', 1], ['Iк1, А', 1]],
+      treeRows(root(), null, 0),
+      {class: 'tr'},
+    ),
+    h('p', {class: 'note'}, 'Перетащите строку на другой щит, чтобы сменить питание: щит переезжает со всем, что под ним.'),
+  ];
+}
+
+const guides = depth => Array.from({length: depth}, () => h('i', {class: 'gd'}));
+
+function cells(line) {
+  const r = line && state.result?.lines[line.id];
+  if (!r) return Array.from({length: 7}, () => h('td', {}, ''));
+  const right = value => h('td', {class: 'n'}, value);
+  return [
+    h('td', {}, r.device),
+    h('td', {}, r.cable),
+    right(num(line.length_m, 1)),
+    right(num(r.p)),
+    right(num(r.current, 1)),
+    right(num(r.drop)),
+    right(num(r.ik1, 0)),
+  ];
+}
+
+function treeRows(board, feeder, depth) {
+  const folded = state.folded.has(board.id);
+  const id = feeder?.id ?? '';
+  const own = folded ? below(board).flatMap(b => issuesOf(b.id)) : issuesOf(board.id);
+  const row = h(
+    'tr',
+    {
+      class: `bd ${(state.line ?? '') === id ? 'sel' : ''}`,
+      draggable: Boolean(feeder),
+      data: {pick: id, drop: board.id, ...(feeder && {drag: id})},
+    },
+    h(
+      'td',
+      {},
+      h(
+        'div',
+        {class: 'el'},
+        guides(depth),
+        h(
+          'button',
+          {class: 'tg', data: {fold: board.id}, 'aria-label': `${folded ? 'Развернуть' : 'Свернуть'} ${board.name}`},
+          board.lines.length ? (folded ? '▸' : '▾') : '',
+        ),
+        h('b', {}, board.name),
+        '\u00a0',
+        badge(own),
+      ),
+    ),
+    feeder ? cells(feeder) : inputCells(),
+  );
+  if (folded) return [row];
+  const children = board.lines.flatMap(line => {
+    if (line.board_id) return treeRows(boardOf(line.board_id), line, depth + 1);
+    if (!state.consumers) return [];
+    const name = h(
+      'td',
+      {},
+      h('div', {class: 'el'}, guides(depth + 1), h('span', {class: 'tg'}), line.name, line.load.reserve ? '\u00a0(резерв)' : ''),
+    );
+    return [h('tr', {class: state.line === line.id && 'sel', draggable: true, data: {pick: line.id, drag: line.id}}, name, cells(line))];
+  });
+  return [row, ...children];
+}
+
+function inputCells() {
+  const r = state.result?.boards[root().id];
+  const right = value => h('td', {class: 'n'}, value);
+  if (!r) return cells(null);
+  return [
+    h('td', {}, state.result.inputs.map(i => i.breaker).join('; ')),
+    h('td', {}, '—'),
+    right('—'),
+    right(num(r.worst.p)),
+    right(num(r.worst.current, 1)),
+    right('0'),
+    right(num(r.ik1_ka * 1000, 0)),
+  ];
+}
+
+// --- щит ------------------------------------------------------------------------------------------------------------
+
+function board() {
+  const b = boardOf(state.board);
+  const feeder = feeders().get(b.id);
+  const r = state.result?.boards[b.id];
+  const chain = pathTo(b);
+  return [
+    h(
+      'div',
+      {class: 'ph'},
+      h(
+        'div',
+        {class: 'crumb'},
+        chain.map((x, i) => [i ? ' › ' : '', x === b ? x.name : h('button', {class: 'lnk', data: {board: x.id}}, x.name)]),
+      ),
+      h('input', {class: 'name', value: b.name, data: {key: `name-${b.id}`, rename: b.id}, 'aria-label': 'Имя щита'}),
+      h('p', {}, feeder ? `Питание от ${feeder.board.name}, ${num(feeder.line.length_m, 1)} м` : 'Вводно-распределительное устройство'),
+      h(
+        'div',
+        {class: 'r'},
+        h('button', {class: 'btn sm pri', data: {act: 'addLine'}}, 'Добавить линию'),
+        h('button', {class: 'btn sm', data: {act: 'addBoard'}}, 'Добавить щит'),
+        h('button', {class: 'btn sm', data: {act: 'balance'}, disabled: r?.phase !== 'ABC'}, 'Разложить по фазам'),
+        feeder && h('button', {class: 'btn sm', data: {act: 'removeBoard'}}, 'Удалить щит'),
+      ),
+    ),
+    r && summary(b, r),
+    table(
+      [
+        ['№', 1],
+        ['Потребитель'],
+        ['Вид нагрузки'],
+        ['Кол.', 1],
+        ['Р одного, кВт', 1],
+        ['Фаза'],
+        ['L, м', 1],
+        ['Iр, А', 1],
+        ['Аппарат'],
+        ['Кабель'],
+        ['ΔU, %', 1],
+        ['Iк1, А', 1],
+        [''],
+      ],
+      b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 13}, 'Линий пока нет.')),
+      {},
+    ),
+  ];
+}
+
+function summary(b, r) {
+  const value = (title, text) => h('span', {}, `${title} `, h('b', {}, text));
+  const top = Math.max(...Object.values(r.worst.phases), 0.001);
+  const phases =
+    r.phase === 'ABC'
+      ? [
+          'Фазы ',
+          ...Object.entries(r.worst.phases).flatMap(([name, kva]) => [`${name} `, h('i', {width: `${Math.round((kva / top) * 46)}px`})]),
+          ` разница ${num(r.worst.skew, 0)} %`,
+        ]
+      : [`Однофазный, фаза ${r.phase}`];
+  return h(
+    'div',
+    {class: 'sum'},
+    value('Установлено', `${num(r.worst.installed)} кВт`),
+    value('Расчётная', `${num(r.worst.p)} кВт`),
+    value('cos φ', num(r.worst.cos)),
+    value('Ток', `${num(r.worst.current, 1)} А`),
+    b === root() ? state.result.inputs.map(i => value(`Ввод ${i.section}`, i.breaker)) : value('На вводе', r.switch),
+    h('span', {class: 'phs'}, phases),
+  );
+}
+
+function lineRow(line, index, boardResult) {
+  const r = state.result?.lines[line.id];
+  const l = line.load;
+  const at = field => `${line.id}/${field}`;
+  const bad = r?.conditions.some(c => !c.ok);
+  const fixed = boardResult && boardResult.phase !== 'ABC';
+  return h(
+    'tr',
+    {class: state.line === line.id && 'sel', data: {pick: line.id}},
+    h('td', {class: 'n'}, index + 1),
+    h(
+      'td',
+      {},
+      h('input', {class: 'inp nm', value: line.name, data: {key: at('name'), path: at('name'), kind: 'text'}, 'aria-label': 'Потребитель'}),
+    ),
+    h(
+      'td',
+      {},
+      l
+        ? h(
+            'select',
+            {class: 'inp kd', data: {key: at('kind'), setKind: line.id}, 'aria-label': 'Вид нагрузки'},
+            options(Object.entries(KINDS), l.kind),
+          )
+        : h('button', {class: 'lnk', data: {board: line.board_id}}, 'Щит, открыть'),
+    ),
+    h('td', {class: 'n'}, l && input(at('load.qty'), l.qty, {class: 'inp n', 'aria-label': 'Количество'})),
+    h(
+      'td',
+      {class: 'n'},
+      l && l.kind !== 'flats' ? input(at('load.unit_kw'), l.unit_kw, {class: 'inp n', 'aria-label': 'Мощность одного, кВт'}) : num(r?.p),
+    ),
+    h(
+      'td',
+      {},
+      fixed
+        ? boardResult.phase
+        : h(
+            'select',
+            {class: 'inp', data: {key: at('phase'), path: at('phase'), kind: 'choice', k: 'ph'}, 'aria-label': 'Фаза'},
+            options(PHASES, line.phase),
+          ),
+    ),
+    h('td', {class: 'n'}, input(at('length_m'), line.length_m, {class: 'inp n', 'aria-label': 'Длина, м'})),
+    h('td', {class: 'n'}, num(r?.current, 1)),
+    h('td', {class: r?.manual && 'man'}, r ? `${r.device}${r.extras ? `, ${r.extras}` : ''}` : ''),
+    h('td', {class: bad ? 'bad' : r?.manual && 'man'}, r?.cable ?? ''),
+    h('td', {class: 'n'}, num(r?.drop)),
+    h('td', {class: 'n'}, num(r?.ik1, 0)),
+    h(
+      'td',
+      {},
+      l && [
+        h('button', {class: 'ic', data: {copy: line.id}, title: 'Повторить линию', 'aria-label': 'Повторить линию'}, '⧉'),
+        h('button', {class: 'ic', data: {remove: line.id}, title: 'Удалить линию', 'aria-label': 'Удалить линию'}, '✕'),
+      ],
+    ),
+  );
+}
+
+// --- исходные данные ------------------------------------------------------------------------------------------------
+
+const field = (title, control, note, assumed) =>
+  h('div', {class: 'f'}, h('label', {}, title, assumed && h('span', {class: 'as'}, 'допущение')), control, note && h('small', {}, note));
+
+function project() {
+  const {info, source, settings: s} = state.project;
+  const text = (key, title) => field(title, textInput(`info.${key}`, info[key], title));
+  const number = (key, title, note, assumed) => field(title, input(`settings.${key}`, s[key], {'aria-label': title}), note, assumed);
+  return [
+    heading('Исходные данные'),
+    h(
+      'div',
+      {class: 'g2'},
+      h(
+        'div',
+        {class: 'card'},
+        h('h2', {}, 'Объект'),
+        text('name', 'Наименование'),
+        text('code', 'Шифр'),
+        field(
+          'Стадия',
+          h(
+            'select',
+            {class: 'inp', data: {key: 'stage', path: 'info.stage', kind: 'choice'}},
+            options(
+              [
+                ['Р', 'Р'],
+                ['П', 'П'],
+              ],
+              info.stage,
+            ),
+          ),
+        ),
+        field('Этажей', input('info.floors', info.floors), 'От этажности зависит Кс лифтов, табл. 7.4.'),
+        field('Разрешённая мощность по ТУ, кВт', input('info.allowed_kw', info.allowed_kw, {'data-empty': 'null'})),
+        text('company', 'Организация'),
+        text('author', 'Разработал'),
+        text('checker', 'Проверил'),
+        text('chief', 'ГИП'),
+      ),
+      sourceCard(source),
+      h(
+        'div',
+        {class: 'card'},
+        h('h2', {}, 'Нагрузки'),
+        number('k_flats', 'kп.к для региона', 'СП 256, табл. 7.5а. Для расчёта дома от 6 квартир. 1 — в запас.'),
+        field(
+          'Откуда взят kп.к',
+          textInput('settings.k_flats_origin', s.k_flats_origin, 'Источник'),
+          'Пока поле пустое, программа показывает допущение.',
+        ),
+        number('k_power', 'Коэффициент при силовой нагрузке', 'Формула (6) СП 256: 0,9.'),
+        number('u_line', 'Линейное напряжение, В'),
+        number('u_phase', 'Фазное напряжение, В'),
+      ),
+      h(
+        'div',
+        {class: 'card'},
+        h('h2', {}, 'Сети'),
+        number('feeder_du', 'Потери на питающие линии, %', 'Делятся поровну между ступенями щитов.', true),
+        number('flat_du', 'Запас потерь на сети квартир, %', 'Вычитается из предела 4 % для стояков.', true),
+        number('hot_c', 'Температура жилы, °C', 'Для потерь напряжения и наименьших токов КЗ.', true),
+        number('arc_mohm', 'Сопротивление дуги, мОм', 'Для наименьших токов КЗ.', true),
+        number('contact_mohm', 'Переходные контакты, мОм', null, true),
+        number(
+          'step',
+          'Ступень номиналов между щитами',
+          'Порядок по перегрузке. Селективность при КЗ проверяют по таблицам изготовителя.',
+          true,
+        ),
+        number('cable_spare', 'Запас кабеля, %'),
+        number('spare_slots', 'Резервные места в щитах, %'),
+        field(
+          'УЗДП на групповых линиях',
+          h('input', {type: 'checkbox', checked: s.arc_protection, data: {key: 'arc', path: 'settings.arc_protection', kind: 'flag'}}),
+          'СП 256, п. 10.14.',
+        ),
+      ),
+    ),
+  ];
+}
+
+function sourceCard(source) {
+  const number = (key, title, props) => field(title, input(`source.${key}`, source[key], {'aria-label': title, ...props}));
+  const known = source.kind === 'known';
+  return h(
+    'div',
+    {class: 'card'},
+    h('h2', {}, 'Питающая сеть'),
+    field(
+      'Что известно',
+      h(
+        'select',
+        {class: 'inp', data: {key: 'source', source: '1'}},
+        options(
+          [
+            ['known', 'токи КЗ на вводе'],
+            ['transformer', 'трансформатор и кабель'],
+          ],
+          source.kind,
+        ),
+      ),
+    ),
+    known
+      ? [
+          number('ik3_ka', 'Трёхфазный ток КЗ, кА'),
+          number('ik1_ka', 'Однофазный ток КЗ, кА'),
+          field('Источник', textInput('source.origin', source.origin, 'Источник'), 'Письмо сетевой организации, ТУ или расчёт.'),
+        ]
+      : [
+          number('power_kva', 'Мощность трансформатора, кВА'),
+          number('uk_percent', 'Напряжение КЗ, %'),
+          number('loss_kw', 'Потери КЗ, кВт'),
+          number('cable_m', 'Кабель до ВРУ, м'),
+          number('cable_mm2', 'Сечение, мм²'),
+          number('cable_parallel', 'Кабелей параллельно'),
+        ],
+  );
+}
+
+// --- результаты -----------------------------------------------------------------------------------------------------
+
+function loads() {
+  const list = state.result.order.map(id => {
+    const r = state.result.boards[id];
+    return h(
+      'div',
+      {class: 'card'},
+      h(
+        'h2',
+        {},
+        pathTo(boardOf(id))
+          .map(b => b.name)
+          .join(' › '),
+      ),
+      Object.entries(r.demands).map(([mode, d]) => [
+        h(
+          'table',
+          {class: 'ro'},
+          h(
+            'thead',
+            {},
+            h(
+              'tr',
+              {},
+              [[MODES[mode]], ['Кол.', 1], ['Ру, кВт', 1], ['Кс', 1], ['Рр, кВт', 1], ['Qр, квар', 1], ['Источник']].map(([t, n]) =>
+                h('th', {class: n && 'n'}, t),
+              ),
+            ),
+          ),
+          h(
+            'tbody',
+            {},
+            d.rows.map(x =>
+              h(
+                'tr',
+                {},
+                h('td', {}, x.title),
+                [num(x.qty, 0), num(x.installed), num(x.k, 3), num(x.p), num(x.q)].map(v => h('td', {class: 'n'}, v)),
+                h('td', {class: 'w'}, x.source),
+              ),
+            ),
+          ),
+        ),
+        h(
+          'ul',
+          {class: 'steps'},
+          d.steps.map(s =>
+            h(
+              'li',
+              {},
+              `${s.title}: ${s.formula} = ${s.substitution} = `,
+              h('b', {}, `${num(s.value)} ${s.unit}`),
+              s.source ? ` · ${s.source}` : '',
+            ),
+          ),
+          d.idle > 0 && h('li', {}, `Не учтено ${num(d.idle)} кВт: резерв, уборочные и противопожарные приёмники (п. 7.1.9)`),
+        ),
+      ]),
+    );
+  });
+  return [heading('Расчёт нагрузок', 'СП 256.1325800.2016 с Изменением № 9, раздел 7'), list];
+}
+
+function checks() {
+  const {issues} = state.result;
+  const where = i => [i.board && boardOf(i.board)?.name, i.line && `«${lineOf(i.line)?.name}»`].filter(Boolean).join(', ');
+  return [
+    heading('Проверки', `Ошибок ${errors().length}, предупреждений ${issues.length - errors().length}. Пока есть ошибки, выпуск закрыт.`),
+    h(
+      'div',
+      {class: 'card'},
+      issues.map(i =>
+        h(
+          'div',
+          {class: 'chk'},
+          h('span', {class: `lvl ${i.level === 'error' ? 'e' : 'w'}`}, i.level === 'error' ? 'Ошибка' : 'Внимание'),
+          h('div', {}, h('b', {}, i.title), where(i) && ` · ${where(i)}`, h('p', {}, i.detail, i.norm && ` ${i.norm}.`)),
+          i.board && h('button', {class: 'btn sm', data: {goto: i.board, line: i.line}}, 'Показать'),
+        ),
+      ),
+      !issues.length && h('div', {class: 'chk'}, h('span', {class: 'lvl o'}, 'Чисто'), h('div', {}, 'Замечаний нет.')),
+    ),
+  ];
+}
+
+function report(id) {
+  const t = state.result.tables.find(x => x.id === id);
+  const right = t.columns.map((_, i) => t.rows.some(r => typeof r[i] === 'number'));
+  return [
+    heading(t.title, t.note),
+    table(
+      t.columns.map((c, i) => [c, right[i]]),
+      t.rows.map(r =>
+        h(
+          'tr',
+          {class: r.filter(x => x !== '').length === 1 && 'group'},
+          r.map((v, i) => h('td', {class: right[i] ? 'n' : 'w'}, typeof v === 'number' ? num(v) : v)),
+        ),
+      ),
+      {class: 'ro wide'},
+    ),
+  ];
+}
+
+function release() {
+  const bad = errors().length;
+  const pick = (kind, title, text) =>
+    h(
+      'label',
+      {class: 'pick'},
+      h('input', {type: 'checkbox', checked: true, data: {document: kind, key: `doc-${kind}`}}),
+      h('span', {}, h('b', {}, title), ` ${text}`),
+    );
+  return [
+    heading(
+      'Выпуск комплекта',
+      bad ? `Ошибок проверки: ${bad}. Можно записать только черновик.` : 'Ошибок нет. Проверяет и подписывает ответственный специалист.',
+    ),
+    h(
+      'div',
+      {class: 'card'},
+      pick('dxf', 'Схемы, DXF.', `Листов: ${state.result.sheets.length}. Структурная схема, ВРУ и все щиты.`),
+      pick('xlsx', 'Таблицы, XLSX.', 'Нагрузки, токи КЗ, кабельный журнал, спецификация.'),
+      pick('docx', 'Расчёт, DOCX.', 'Формулы, подстановки, источники, допущения и замены.'),
+      h(
+        'div',
+        {class: 'da'},
+        bad > 0 && h('button', {class: 'btn', data: {goto: '', open: 'checks'}}, 'К проверкам'),
+        h('button', {class: 'btn pri', data: {release: bad ? 'draft' : 'final'}}, bad ? 'Записать черновик…' : 'Выпустить…'),
+      ),
+    ),
+  ];
+}
+
+export const WITH_SHEET = new Set(['tree', 'board']);
+const NEEDS_RESULT = new Set(['loads', 'faults', 'checks', 'journal', 'spec', 'release']);
+const PAGES = {
+  tree,
+  board,
+  project,
+  loads,
+  checks,
+  release,
+  faults: () => report('faults'),
+  journal: () => report('journal'),
+  spec: () => report('spec'),
+};
+
+export function page() {
+  if (NEEDS_RESULT.has(state.page) && !state.result) return h('p', {}, 'Считаю…');
+  return PAGES[state.page]();
+}

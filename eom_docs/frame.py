@@ -56,7 +56,7 @@ def _stamp(sheet: Sheet, info: Info, x: float, y: float, number: int, total: int
     sheet.text(info.code, x + 125, y + 48, 5, "middle")
     _centered(sheet, info.name, x + 125, y + 37.5, 52, 3.5)
     _centered(sheet, "Силовое электрооборудование, электрическое освещение", x + 100, y + 22.5, 30, 3)
-    _centered(sheet, sheet.title, x + 100, y + 7.5, 32, 3)
+    _centered(sheet, sheet.title, x + 100, y + 7.5, 28, 3)
     for shift, title, value in ((142.5, "Стадия", info.stage), (157.5, "Лист", str(number)), (175.0, "Листов", str(total))):
         sheet.text(title, x + shift, y + 26.4, 2.5, "middle")
         sheet.text(value, x + shift, y + 18, 3.5, "middle")

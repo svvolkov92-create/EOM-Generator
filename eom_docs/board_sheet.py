@@ -17,6 +17,7 @@ LEFT, TOP = 20.0, 292.0
 BUS_Y = 78.0
 SYMBOL_Y = 200.0
 PER_SHEET = 14
+NAME_LIMIT = 14
 ROWS = (
     ("Номер", 7.0),
     ("Потребитель", 30.0),
@@ -62,7 +63,7 @@ def _pages(result: Result, item: BoardResult, lines: list[LineResult], name: str
     for index, chunk in enumerate(chunks):
         part = _part(index, len(chunks))
         sheet = Sheet(f"{item.board.id}-{section}-{index}", f"Принципиальная схема {'' if item.depth == 0 else 'щита '}{name}{part}", "А3")
-        _table(sheet, chunk)
+        _table(sheet, result, chunk)
         _bus(sheet, item, len(chunk), index > 0, index < len(chunks) - 1)
         for i, cell in enumerate(chunk):
             x = LEFT + HEAD + COLUMN * (i + 0.5)
@@ -83,7 +84,7 @@ def _part(index: int, total: int) -> str:
     return " (начало)" if index == 0 else " (окончание)" if index == total - 1 else " (продолжение)"
 
 
-def _table(sheet: Sheet, cells: Sequence[LineResult | None]) -> None:
+def _table(sheet: Sheet, result: Result, cells: Sequence[LineResult | None]) -> None:
     right = LEFT + HEAD + COLUMN * max(len(cells), 1)
     y = TOP
     for title, height in ROWS:
@@ -96,13 +97,13 @@ def _table(sheet: Sheet, cells: Sequence[LineResult | None]) -> None:
         sheet.line(x, y, x, TOP, NORMAL if i == 0 else 0.18)
     for i, cell in enumerate(cells):
         if cell is not None:
-            _column(sheet, cell, LEFT + HEAD + COLUMN * (i + 0.5))
+            _column(sheet, result, cell, LEFT + HEAD + COLUMN * (i + 0.5))
 
 
-def _column(sheet: Sheet, item: LineResult, x: float) -> None:
+def _column(sheet: Sheet, result: Result, item: LineResult, x: float) -> None:
     load = item.line.load
-    installed = power_kw(load) if load is not None else item.p_kw
-    names = wrap(item.line.name, 17, 6)
+    installed = power_kw(load) if load is not None else result.boards[item.line.board_id or ""].worst.installed_kw
+    names = wrap(item.line.name, NAME_LIMIT, 7)
     values = (
         f"QF{item.number}",
         "",
@@ -120,7 +121,7 @@ def _column(sheet: Sheet, item: LineResult, x: float) -> None:
         sheet.text(value, x, y + height / 2 - 1.2, 2.8, "middle")
     middle = TOP - ROWS[0][1] - ROWS[1][1] / 2
     for i, row in enumerate(names):
-        sheet.text(row, x, middle + ((len(names) - 1) / 2 - i) * 4 - 1.2, 2.5, "middle")
+        sheet.text(row, x, middle + ((len(names) - 1) / 2 - i) * 3.8 - 1.2, 2.5, "middle")
 
 
 def _bus(sheet: Sheet, item: BoardResult, count: int, continued: bool, continues: bool) -> None:
@@ -151,7 +152,7 @@ def _line(sheet: Sheet, result: Result, item: LineResult, x: float) -> None:
     if device.arc:
         notes.append("УЗДП")
     for i, note in enumerate(notes):
-        sheet.text(note, x + 2.2, top - 3 - 3.6 * i, 2.5)
+        sheet.text(note, x + (4.2 if device.rcd_ma else 2.2), BUS_Y + 2.2 + 3.5 * (len(notes) - 1 - i), 2.5)
     sheet.line(x, top, x, SYMBOL_Y, NORMAL)
     laying = {"E": "лоток", "C": "по стене", "B2": "в трубе", "A2": "скрыто", "D1": "в земле"}[line.laying]
     sheet.text(f"{cable.brand} {cable.size}", x - 1.2, top + 10, 2.8, "left", True)
@@ -239,4 +240,4 @@ def _summary(sheet: Sheet, demand: Demand, item: BoardResult, x: float, y: float
         sheet.text(value, x + 16 * i + 8, y + 2.2, 2.8, "middle")
     fire = item.demands.get(Mode.FIRE)
     if fire and fire.p_kw > demand.p_kw + 0.005:
-        sheet.text(f"Режим «пожар»: Рр = {num(fire.p_kw)} кВт, Iр = {num(fire.current_a, 1)} А", x, y - 5, 2.8)
+        sheet.text(f"{'Весь дом, режим' if item.depth == 0 else 'Режим'} «пожар»: Рр = {num(fire.p_kw)} кВт, Iр = {num(fire.current_a, 1)} А", x, y - 5, 2.8)
