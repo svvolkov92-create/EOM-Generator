@@ -1,19 +1,13 @@
 // Сборка экрана и обработка событий.
 import {
   addBoard,
-  addBond,
-  addExtra,
   addLine,
-  addPanel,
   attempt,
   balance,
   copy,
-  createNew,
   enter,
-  foldAll,
   mayDiscard,
   moveLine,
-  openFile,
   paste,
   release,
   removeBond,
@@ -21,29 +15,32 @@ import {
   removeLine,
   removePanel,
   removeSeries,
+  renameBoard,
   repeat,
   resetChoice,
-  save,
-  saveOffice,
-  selectedBoard,
   setBuild,
   setKind,
   start,
-  usualBonds,
 } from './actions.js';
 import './cells.js';
+import {idOf} from './checks.js';
+import {ACTIONS} from './commands.js';
 import {autoSelect, editLine, floorForm, importLoads, moveTo, removeAsked, showCurves} from './dialogs.js';
-import {$, h, redraw, svgNode, toast} from './dom.js';
+import {$, h, isRedrawing, redraw, toast} from './dom.js';
 import './drag.js';
 import {openEditor} from './editor.js';
-import {catalogTemplate, compareAgain, loadCatalog, openCompareFile, planLengths, saveComparison} from './exchange.js';
-import {call, guardClose} from './host.js';
-import {markMenu, markOf, openPalette, removeMark, removeStray, repeatMark, turnMark} from './marks.js';
+import {accept, confirmTypical, evenPhases, giveBackup, giveMeters, reasonField, reject} from './fixes.js';
+import {guardClose} from './host.js';
+import {assign, problemOf, stays, valueAt} from './limits.js';
+import {markMenu, markOf, removeMark, repeatMark, turnMark} from './marks.js';
 import {openMenu} from './menu.js';
-import {badge, issuesOf, page, WITH_SHEET} from './pages.js';
+import {navigation, pageOf, sectionOf, status, tabs, WITH_SHEET} from './nav.js';
+import {page} from './pages.js';
+import {changedSheets, drawThumbs, isPicked} from './release.js';
 import {side} from './side.js';
+import {saveTemplate, templates} from './start.js';
 import {
-  below,
+  arrange,
   boardOf,
   canRedo,
   canUndo,
@@ -60,188 +57,84 @@ import {
   subscribe,
   undo,
 } from './state.js';
-import {num, parse} from './words.js';
+import {applyParts, drawSheet, highlight, paint, zoom} from './view.js';
+import {parse, typed} from './words.js';
 
 // --- отрисовка ------------------------------------------------------------------------------------------------------
 
-function navigation() {
-  const item = (id, title, extra) => h('button', {class: state.page === id && 'on', data: {page: id}}, title, ' ', extra);
-  const row = (board, depth) => {
-    const nested = board.lines.filter(l => l.board_id).map(l => boardOf(l.board_id));
-    const folded = state.folded.has(board.id);
-    const issues = folded ? below(board).flatMap(b => issuesOf(b.id)) : issuesOf(board.id);
-    const power = state.result?.boards[board.id]?.worst.p;
-    const feeder = feeders().get(board.id)?.line.id;
-    return [
-      h(
-        'div',
-        {class: 'nt', data: {drop: board.id, menu: feeder ?? board.id, ...(feeder && {drag: feeder})}, draggable: Boolean(feeder)},
-        Array.from({length: depth}, () => h('i', {class: 'gd'})),
-        h(
-          'button',
-          {class: 'tg', data: {fold: board.id}, 'aria-label': `Свернуть или развернуть ${board.name}`},
-          nested.length ? (folded ? '▸' : '▾') : '',
-        ),
-        h(
-          'button',
-          {class: state.page === 'board' && state.board === board.id && 'on', data: {board: board.id}},
-          `${board.name} `,
-          badge(issues),
-          h('small', {}, `${num(power, 1)} кВт`),
-        ),
-      ),
-      folded ? [] : nested.map(b => row(b, depth + 1)),
-    ];
-  };
-  const title = text => h('div', {class: 'grp'}, text);
-  const find = h('input', {
-    class: 'inp find',
-    type: 'search',
-    value: state.find,
-    placeholder: 'Найти щит или линию',
-    'aria-label': 'Найти щит или линию',
-    data: {key: 'find'},
-  });
-  return [
-    title('Проект'),
-    item('project', 'Исходные данные'),
-    item('tree', 'Структура объекта'),
-    title('Щиты'),
-    find,
-    state.find.trim() ? matches() : row(root(), 0),
-    title('Квартирные щиты'),
-    state.project.boards.filter(b => b.role === 'flat').map(b => row(b, 0)),
-    h('button', {class: 'add', data: {act: 'addPanel'}}, 'Добавить квартирный щит'),
-    title('Объект'),
-    item('bonds', 'Уравнивание потенциалов'),
-    title('Результат'),
-    item('loads', 'Расчёт нагрузок'),
-    item('faults', 'Токи КЗ и защита'),
-    item('selectivity', 'Селективность'),
-    item('checks', 'Проверки', badge(state.result?.issues ?? [])),
-    item('journal', 'Кабельный журнал'),
-    item('spec', 'Спецификация'),
-    item('compare', 'Сравнение версий'),
-    item('release', 'Выпуск комплекта'),
-  ];
+const TIME = new Intl.DateTimeFormat('ru-RU', {hour: '2-digit', minute: '2-digit'});
+
+function savedText() {
+  const {dirty, path, savedAt} = state;
+  if (dirty) return path || savedAt ? 'Есть несохранённые изменения' : 'Не сохранён';
+  return savedAt ? `Сохранено в ${TIME.format(savedAt)}` : path ? 'Изменений нет' : 'Пример, не сохранён';
 }
 
-const FOUND = 30;
+const FILL = new Set(['board', 'tree', 'faults']); // прокручивается таблица, а не вся страница
 
-/** Щиты и линии, в названии которых есть все слова запроса. */
-function matches() {
-  const words = state.find.trim().toLowerCase().split(/\s+/);
-  const fits = text => words.every(w => text.toLowerCase().includes(w));
-  const {boards} = state.project;
-  const list = [
-    ...boards
-      .filter(b => fits([b.name, ...b.floors.map(f => f.name)].join(' ')))
-      .map(b => h('button', {data: {board: b.id}}, b.name, ' ', badge(issuesOf(b.id)))),
-    ...boards.flatMap(b =>
-      b.lines
-        .filter(l => l.load && fits(`${l.name} ${l.position} ${b.name}`))
-        .map(l => h('button', {data: {goto: b.id, line: l.id}}, h('span', {class: 'hitn'}, l.name), h('small', {}, b.name))),
-    ),
-  ];
-  if (!list.length) return h('p', {class: 'none'}, 'Ничего не найдено.');
-  return [...list.slice(0, FOUND), list.length > FOUND && h('p', {class: 'none'}, `И ещё ${list.length - FOUND}. Уточните запрос.`)];
-}
+/** Что сейчас показано на странице: пока это прежнее, прокрутка остаётся на месте. */
+const place = () => (state.page === 'board' ? `board/${state.board}` : state.page);
 
 function render() {
   if (!state.project) return;
   const withSheet = WITH_SHEET.has(state.page);
-  $('#work').className = `work ${withSheet ? state.mode : 'data'}`;
-  $('#pane').hidden = !withSheet || state.mode === 'data';
+  const {mode} = state.view;
+  $('#work').className = `work ${withSheet && mode !== 'data' ? mode : 'plain'}`;
+  $('#pane').hidden = $('#splitPane').hidden = !withSheet || mode === 'data';
   $('#modes').hidden = !withSheet;
-  for (const button of $('#modes').children) button.classList.toggle('on', button.dataset.mode === state.mode);
+  for (const button of $('#modes .seg').children) button.classList.toggle('on', button.dataset.mode === mode);
+  applyParts();
+  $('#tint').value = state.view.tint;
+  $('#tintBox').hidden = state.page === 'bonds';
   $('#title').textContent = state.project.info.name;
-  $('#subtitle').textContent =
-    `${state.project.info.code || 'без шифра'}${state.path ? ` · ${state.path}` : ''}${state.dirty ? ' · не сохранён' : ''}`;
+  $('#subtitle').textContent = `${state.project.info.code || 'без шифра'} · ${savedText()}`;
+  $('#subtitle').title = state.path ?? '';
+  $('#subtitle').classList.toggle('dirty', state.dirty);
   $('#undo').disabled = !canUndo();
   $('#redo').disabled = !canRedo();
   $('#problem').hidden = !state.problem;
   $('#problem').textContent = state.problem && `Расчёт остановлен. ${state.problem}`;
-  redraw($('#nav'), navigation());
-  redraw($('#page'), page());
-  if (withSheet) redraw($('#side'), side());
+  redraw($('#tabs'), tabs());
+  redraw($('#nav'), navigation(), sectionOf(state.page));
+  $('#page').classList.toggle('fill', FILL.has(state.page));
+  redraw($('#page'), page(), place());
+  if (withSheet) redraw($('#side'), side(), sidePlace());
+  redraw($('#status'), status());
+  if (state.page === 'release') drawThumbs();
+  showFaults();
 }
 
-let drawn = 0;
-
-function sheetsHere() {
-  const all = state.result?.sheets ?? [];
-  if (state.page === 'tree') return all.filter(s => s.id === 'tree');
-  if (state.page === 'bonds') return all.filter(s => /^bonds-[a-z]+$/.test(s.id));
-  return all.filter(s => s.id.startsWith(`${state.board}-`) && /^\d-\d+$/.test(s.id.slice(state.board.length + 1)));
-}
-
-async function drawSheet() {
-  if (!WITH_SHEET.has(state.page) || state.mode === 'data') return;
-  const list = sheetsHere();
-  const sheet = list[Math.min(state.sheet, list.length - 1)];
-  const view = $('#view');
-  view.classList.toggle('stale', Boolean(state.problem));
-  $('#insert').disabled = !sheet;
-  if (!sheet) {
-    drawn += 1;
-    $('#sheetTitle').textContent = 'Листа пока нет';
-    $('#sheetInfo').textContent = '';
-    $('#sheetTabs').hidden = true;
-    view.replaceChildren();
-    return;
-  }
-  const turn = ++drawn;
-  const answer = await call('sheet', {sheet_id: sheet.id}).catch(() => null);
-  if (!answer || turn !== drawn) return;
-  $('#sheetTitle').textContent = sheet.title;
-  $('#sheetInfo').textContent = `Формат ${sheet.format}`;
-  $('#sheetTabs').hidden = list.length < 2;
-  $('#sheetTabs').replaceChildren(
-    ...list.map((s, i) => h('button', {class: s === sheet && 'on', data: {sheet: i}, title: s.title}, i + 1)),
-  );
-  const {scrollTop, scrollLeft} = view;
-  view.replaceChildren(svgNode(answer.svg));
-  view.dataset.sheet = sheet.id;
-  fit(answer.size);
-  view.scrollTop = scrollTop;
-  view.scrollLeft = scrollLeft;
-  highlight();
-}
-
-let size = [420, 297];
-function fit(next = size) {
-  size = next;
-  const svg = $('#view').firstElementChild;
-  if (!svg) return;
-  const width = Math.max(320, $('#view').clientWidth - 16) * 1.25 ** state.zoom;
-  svg.style.width = `${width}px`;
-  svg.style.height = `${(width * size[1]) / size[0]}px`;
-}
-
-function highlight() {
-  const board = state.line && lineOf(state.line)?.board_id;
-  for (const hit of $('#view').querySelectorAll('.hit')) {
-    const {id, kind} = hit.dataset;
-    const chosen = {
-      mark: id === state.mark,
-      line: !state.mark && id === state.line,
-      board: id === (board ?? (state.line ? '' : root().id)),
-    };
-    hit.classList.toggle('on', Boolean(chosen[kind]));
-  }
-}
+const sidePlace = () => state.mark ?? state.line ?? '';
 
 function selection() {
   for (const row of $('#page').querySelectorAll('tr[data-pick]')) row.classList.toggle('sel', row.dataset.pick === (state.line ?? ''));
-  redraw($('#side'), side());
-  highlight();
+  redraw($('#side'), side(), sidePlace());
+  showFaults();
+  highlight(true);
 }
 
 subscribe(what => {
   if (what === 'line') return selection();
   render();
-  return what === 'project' ? undefined : drawSheet();
+  if (what === 'project') return undefined;
+  if (what === 'result') paint();
+  return drawSheet();
 });
+
+/** Неверное значение остаётся у поля с объяснением, пока его не исправят или не отменят. */
+function showFaults() {
+  document.querySelectorAll('.fault').forEach(x => x.remove());
+  for (const node of document.querySelectorAll('.wrong')) node.classList.remove('wrong');
+  for (const [path, {text, message}] of state.faults) {
+    for (const node of document.querySelectorAll('#page [data-key], #side [data-key]')) {
+      if (node.dataset.path !== path && node.dataset.key !== path) continue;
+      if (node !== document.activeElement && node.tagName === 'INPUT' && node.type !== 'checkbox') node.value = text;
+      node.classList.add('wrong');
+      node.setAttribute('aria-invalid', 'true');
+      node.after(h('span', {class: 'fault', role: 'alert'}, message));
+    }
+  }
+}
 
 // --- ввод -----------------------------------------------------------------------------------------------------------
 
@@ -258,67 +151,88 @@ const VALUES = {
   optional: node => node.value || null,
   size: node => (node.value ? Number(node.value) : null),
   rule: node => ({yes: true, no: false})[node.value] ?? null,
-  number: node => {
-    const value = parse(node.value);
-    return value === null && !node.dataset.empty ? undefined : value;
-  },
+  number: node => parse(node.value),
 };
 
-/** Путь: «id линии/поле.поле», «@id щита/поле.поле» или «раздел.поле» проекта. */
-function assign(project, path, value) {
-  const [head, tail] = path.includes('/') ? path.split('/') : [null, path];
-  let target = !head ? project : head.startsWith('@') ? boardOf(head.slice(1)) : lineOf(head);
-  const keys = tail.split('.');
-  const last = keys.pop();
-  for (const key of keys) target = target[key];
-  target[last] = value;
-}
-
 function edited(node) {
-  const {path, kind, rename, demand, key} = node.dataset;
-  if (key === 'find') return select({find: node.value});
-  if (rename) return renameBoard(rename, node.value);
-  if (demand) return ownDemand(demand, parse(node.value));
+  const {path, kind, rename, demand, sift, many} = node.dataset;
+  if (sift) {
+    state.rows.text = node.value;
+    return select({});
+  }
+  if (many) return (state.many[many] = node.value);
+  if (rename) return checked(node, `name-${rename}`, node.value.trim() ? '' : 'не заполнено', () => renameBoard(rename, node.value));
+  if (demand) return ownDemand(node, demand);
   if (!path) return undefined;
-  const value = VALUES[kind](node);
-  node.classList.toggle('bad', value === undefined);
-  if (value === undefined) return undefined; // недописанное число не трогает проект
-  return change(project => assign(project, path, value), path);
+  const problem = problemOf(path, node.value, kind, Boolean(node.dataset.empty));
+  return checked(node, path, problem && `${problem}${stays(path)}`, () => {
+    const value = VALUES[kind](node);
+    change(() => {
+      assign(path, value);
+      // Инженер поставил свою мощность: значение больше не «из заготовки».
+      const line = /\/load\.(unit_kw|qty)$/.test(path) && lineOf(path.split('/')[0]);
+      if (line && line.origin === state.catalog.typical) line.origin = '';
+    }, path);
+  });
 }
 
-function renameBoard(id, name) {
-  if (!name.trim()) return;
-  change(project => {
-    const board = boardOf(id);
-    const feeder = project.boards.flatMap(b => b.lines).find(l => l.board_id === id);
-    if (feeder?.name === `Питание щита ${board.name}`) feeder.name = `Питание щита ${name}`;
-    board.name = name;
-  }, `name-${id}`);
+/** Неверное значение в проект не попадает: расчёт продолжается по прежнему. */
+function checked(node, path, message, apply) {
+  if (message) state.faults.set(path, {text: node.value, message});
+  else state.faults.delete(path);
+  showFaults();
+  return message ? undefined : apply();
 }
 
-function ownDemand(id, value) {
-  if (value === undefined) return;
-  change(() => {
-    const {load} = lineOf(id);
-    load.demand = value;
-    load.demand_reason = value === null ? '' : load.demand_reason || 'решение инженера';
-  }, `demand-${id}`);
+function ownDemand(node, id) {
+  const value = parse(node.value);
+  const wrong = value === undefined || (value !== null && (value <= 0 || value > 1));
+  checked(node, node.dataset.key, wrong ? 'число больше 0 и не больше 1' : '', () =>
+    change(() => {
+      const {load} = lineOf(id);
+      load.demand = value;
+      load.demand_reason = value === null ? '' : load.demand_reason || 'решение инженера';
+    }, node.dataset.key),
+  );
 }
 
 document.addEventListener('input', event => {
   const node = event.target;
-  if (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && node.type !== 'checkbox')) edited(node);
+  if (node.tagName === 'TEXTAREA' || (node.tagName === 'INPUT' && !['checkbox', 'radio'].includes(node.type))) edited(node);
 });
 
 document.addEventListener('change', event => {
   const node = event.target;
-  if (node.dataset.move) return moveLine(node.dataset.move, node.value);
-  if (node.dataset.setKind) return change(() => setKind(lineOf(node.dataset.setKind), node.value));
-  if (node.dataset.build) return setBuild(node.dataset.build, node.value);
-  if (node.dataset.source) return switchSource(node.value);
+  const {move, setKind: kindOf, build, source, document: paper, pickSheet} = node.dataset;
+  if (move) return moveLine(move, node.value);
+  if (kindOf) return change(() => setKind(lineOf(kindOf), node.value));
+  if (build) return setBuild(build, node.value);
+  if (source) return switchSource(node.value);
+  if (paper) {
+    if (!state.papers.delete(paper)) state.papers.add(paper);
+    return select({});
+  }
+  if (pickSheet) {
+    const all = state.result.sheets.map(s => s.id);
+    const next = new Set(all.filter(id => (id === pickSheet) !== isPicked(id)));
+    return select({sheets: next.size === all.length ? null : next});
+  }
   if (node.tagName === 'SELECT' || node.type === 'checkbox') return edited(node);
   return undefined;
 });
+
+/** Раздел раскрыли или закрыли: у следующей линии он останется таким же. */
+document.addEventListener(
+  'toggle',
+  event => {
+    const {section} = event.target.dataset ?? {};
+    if (!section || event.target.open === state.open.has(section)) return;
+    if (event.target.open) state.open.add(section);
+    else state.open.delete(section);
+    selection();
+  },
+  true,
+);
 
 function switchSource(kind) {
   change(project => {
@@ -356,6 +270,7 @@ function boardMenu(id, event) {
       ['Войти в щит', () => enter(id), 'main'],
       ['Добавить линию', () => addLine(id)],
       ['Вставить сюда', () => paste(id), clipboard?.line.load && clipboard.line.load.kind !== 'flats' ? '' : 'off'],
+      ['Сохранить как заготовку…', () => saveTemplate(id)],
       null,
       ['Удалить квартирный щит', () => removePanel(id), 'danger'],
     ];
@@ -379,6 +294,8 @@ function boardMenu(id, event) {
     own && [`Перенести в секцию ${3 - own}`, () => moveLine(line.id, root().id, 3 - own)],
     null,
     ['Подобрать кабели и автоматы…', () => autoSelect(line?.id)],
+    !inFloor && ['Щит из заготовки…', () => templates(id)],
+    line && ['Сохранить как заготовку…', () => saveTemplate(id)],
     !inFloor && ['Разложить по фазам', () => balance(id), state.result?.boards[id]?.phase === 'ABC' ? '' : 'off'],
     line && null,
     line && ['Удалить щит', () => removeAsked(line.id), 'danger'],
@@ -442,45 +359,21 @@ document.addEventListener('contextmenu', event => {
 
 // --- щелчки ---------------------------------------------------------------------------------------------------------
 
-const ACTIONS = {
-  new: createNew,
-  open: openFile,
-  save: () => save(),
-  saveAs: () => save(true),
-  undo,
-  redo,
-  balance: () => balance(),
-  addLine: () => addLine(),
-  addBoard: () => addBoard(state.page === 'tree' ? selectedBoard() : state.board),
-  addPanel,
-  addExtra,
-  addBond,
-  usualBonds,
-  catalogTemplate,
-  loadCatalog,
-  planLengths,
-  compareAgain,
-  openCompareFile,
-  saveComparison,
-  removeStray,
-  insert: () => openPalette($('#insert').getBoundingClientRect()),
-  saveOffice,
-  importLoads: () => importLoads(),
-  removeBoard: () => (boardOf(state.board).role === 'flat' ? removePanel(state.board) : removeAsked(feeders().get(state.board).line.id)),
-  autoSelect: () => autoSelect(state.line),
-  floors: () => floorForm(state.page === 'tree' ? root().id : state.board),
-  fold: foldAll,
-};
+const issueOf = id => state.result.issues.find(i => idOf(i) === id);
 
 const CLICKS = {
-  act: value => ACTIONS[value](),
+  act: (value, data, node, event) => ACTIONS[value](event, node),
   edit: (field, {line}, node) => {
     selectLine(line);
     return openEditor(field, line, node.getBoundingClientRect());
   },
   release: value => {
-    const kinds = [...document.querySelectorAll('[data-document]:checked')].map(x => x.dataset.document);
-    return kinds.length ? release(kinds, value === 'draft') : toast('Выберите хотя бы один документ.');
+    const drawings = state.papers.has('dxf') || state.papers.has('pdf');
+    return release([...state.papers], value === 'draft', drawings && state.sheets ? [...state.sheets] : null);
+  },
+  pickSheets: value => {
+    const ids = {all: null, none: new Set(), changed: new Set(changedSheets().map(s => s.id))};
+    select({sheets: ids[value]});
   },
   copy: repeat,
   remove: removeLine,
@@ -496,35 +389,89 @@ const CLICKS = {
     if (!state.folded.delete(id)) state.folded.add(id);
     select({});
   },
-  consumers: value => select({consumers: Boolean(value)}),
-  goto: (id, data) =>
-    id
-      ? select({page: 'board', board: id, line: data.line || null, sheet: 0, mode: state.mode === 'data' ? 'split' : state.mode})
-      : select({page: data.open}),
-  page: value => select({page: value}),
-  board: enter,
-  mode: value => select({mode: value}),
-  sheet: value => select({sheet: Number(value)}),
-  zoom: value => {
-    state.zoom = Number(value) ? Math.max(-2, Math.min(8, state.zoom + Number(value))) : 0;
-    fit();
+  unfold: id => {
+    if (!state.open.delete(id)) state.open.add(id);
+    selection();
   },
+  consumers: value => select({consumers: Boolean(value)}),
+  goto: (id, data) => {
+    select({page: 'board', board: id, line: data.line || null, sheet: 0});
+    $('tr.sel')?.scrollIntoView({block: 'center'});
+  },
+  issues: value => select({issues: value}),
+  accepting: value => {
+    state.accepting = value;
+    select({});
+    reasonField()?.focus();
+  },
+  reject: id => reject(issueOf(id)),
+  even: evenPhases,
+  backup: giveBackup,
+  meters: giveMeters,
+  typical: confirmTypical,
+  only: value => {
+    state.rows.only = value;
+    select({});
+  },
+  sort: value => {
+    const {rows} = state;
+    // Третий щелчок возвращает порядок щитов.
+    if (rows.sort !== value) Object.assign(rows, {sort: value, down: false});
+    else if (!rows.down) rows.down = true;
+    else Object.assign(rows, {sort: '', down: false});
+    select({});
+  },
+  page: value => select({page: value}),
+  tab: value => select({page: pageOf(value)}),
+  jump: value => {
+    if (state.page !== 'project') select({page: 'project'});
+    [...document.querySelectorAll('#page h2')].find(x => x.textContent === value)?.scrollIntoView({block: 'start'});
+  },
+  columns: value => arrange({columns: value}),
+  board: enter,
+  mode: value => arrange({mode: value}),
+  sheet: value => select({sheet: Number(value)}),
+  zoom: value => zoom(Number(value)),
 };
 
 document.addEventListener('click', event => {
   if (event.target.closest('#float, #dialog')) return;
+  if (event.target.dataset?.mark || event.target.dataset?.markAll) return tick(event);
   const button = event.target.closest('button');
   if (button) {
     if ('more' in button.dataset) return showMenu(button.dataset.more, event);
     const name = Object.keys(CLICKS).find(key => key in button.dataset);
-    if (name) attempt(() => CLICKS[name](button.dataset[name], button.dataset, button));
+    if (name) attempt(() => CLICKS[name](button.dataset[name], button.dataset, button, event));
     return;
   }
   const hit = event.target.closest('.hit');
   if (hit) return clickSheet(hit);
+  const line = event.target.closest('tr[data-open]');
+  if (line) return CLICKS.goto(line.dataset.open, line.dataset);
   const row = event.target.closest('tr[data-pick]');
   if (row) selectLine(row.dataset.pick || null);
 });
+
+let anchor = null; // последняя отмеченная строка: от неё Shift отмечает подряд
+
+function tick(event) {
+  const {mark, markAll} = event.target.dataset;
+  const ids = boardOf(state.board).lines.map(l => l.id);
+  const {marked} = state;
+  if (markAll) {
+    if (marked.size === ids.length) marked.clear();
+    else ids.forEach(id => marked.add(id));
+  } else {
+    const [from, to] = [ids.indexOf(event.shiftKey ? (anchor ?? mark) : mark), ids.indexOf(mark)];
+    const on = !marked.has(mark);
+    for (const id of from < 0 ? [mark] : ids.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+      if (on) marked.add(id);
+      else marked.delete(id);
+    }
+    anchor = mark;
+  }
+  select({});
+}
 
 function clickSheet(hit) {
   const {kind, id, field} = hit.dataset;
@@ -541,15 +488,49 @@ document.addEventListener('dblclick', event => {
   if (id && !row?.dataset.section) enter(id);
 });
 
+document.addEventListener('submit', event => {
+  const id = event.target.dataset.accept;
+  if (!id) return;
+  event.preventDefault();
+  const reason = reasonField().value.trim();
+  if (!reason) {
+    toast('Напишите причину: без неё замечание не принимается.');
+    return;
+  }
+  state.accepting = '';
+  accept(issueOf(id), reason);
+});
+
+let before = null; // значение поля до правки: его возвращает Escape
+
 document.addEventListener('focusin', event => {
-  const row = event.target.closest?.('tr[data-pick]');
+  const node = event.target;
+  const {path} = node.dataset ?? {};
+  if (path && node.tagName === 'INPUT' && before?.path !== path) before = {path, text: typed(valueAt(path))};
+  const row = node.closest?.('tr[data-pick]');
   if (row) selectLine(row.dataset.pick || null);
 });
+document.addEventListener('focusout', () => {
+  if (!isRedrawing()) before = null;
+});
+
+function takeBackField(node) {
+  const {path, kind} = node.dataset;
+  if (before?.path !== path || !['text', 'number'].includes(kind) || node.value === before.text) return false;
+  node.value = before.text;
+  edited(node);
+  node.select?.();
+  return true;
+}
 
 // --- клавиши и запуск -----------------------------------------------------------------------------------------------
 
-const KEYS = {KeyZ: undo, KeyY: redo, KeyS: ACTIONS.save, KeyO: ACTIONS.open, KeyN: ACTIONS.new};
+const KEYS = {KeyZ: undo, KeyY: redo, KeyS: ACTIONS.save, KeyO: ACTIONS.open, KeyN: ACTIONS.new, KeyK: ACTIONS.find};
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && event.target.matches?.('input[data-path]') && takeBackField(event.target)) {
+    event.stopPropagation();
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey) || event.altKey || $('#dialog').open) return;
   const action = event.code === 'KeyZ' && event.shiftKey ? redo : KEYS[event.code];
   if (!action) return;
@@ -557,6 +538,5 @@ document.addEventListener('keydown', event => {
   attempt(action);
 });
 
-new ResizeObserver(() => fit()).observe($('#view'));
 guardClose(mayDiscard);
 start();

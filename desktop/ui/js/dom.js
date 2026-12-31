@@ -2,7 +2,7 @@
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 
-const PROPERTIES = new Set(['value', 'checked', 'disabled', 'selected', 'hidden', 'draggable', 'tabIndex', 'colSpan']);
+const PROPERTIES = new Set(['value', 'checked', 'disabled', 'selected', 'hidden', 'draggable', 'tabIndex', 'colSpan', 'indeterminate']);
 
 /** h('button', {class: 'btn', data: {act: 'add'}}, 'Добавить') */
 export function h(tag, props = {}, ...children) {
@@ -22,28 +22,46 @@ export function options(pairs, current) {
   return pairs.map(([value, text]) => h('option', {value, selected: String(value) === String(current ?? '')}, text));
 }
 
-/** Перерисовать узел, сохранив поле ввода под курсором вместе с недописанным текстом. */
-export function redraw(node, children) {
+let busy = false;
+/** Поле под курсором заменяется новым: пользователь из него не уходил. */
+export const isRedrawing = () => busy;
+
+const scrollers = node => [node, ...node.querySelectorAll('[data-scroll]')];
+
+/**
+ * Перерисовать узел, сохранив поле ввода под курсором вместе с недописанным текстом.
+ * place — что сейчас показано: пока оно прежнее, сохраняется и прокрутка, новое открывается сверху.
+ */
+export function redraw(node, children, place = '') {
   const active = document.activeElement;
   const key = node.contains(active) ? active.dataset.key : undefined;
   const text = key && ['INPUT', 'TEXTAREA'].includes(active.tagName) && active.type !== 'checkbox' ? active.value : undefined;
   const range = text === undefined ? null : [active.selectionStart, active.selectionEnd];
-  const {scrollTop, scrollLeft} = node;
+  const kept = node.dataset.place === place ? scrollers(node).map(x => [x.scrollTop, x.scrollLeft]) : [];
+  node.dataset.place = place;
+  busy = true;
   node.replaceChildren(...[children].flat(Infinity).filter(Boolean));
-  node.scrollTop = scrollTop;
-  node.scrollLeft = scrollLeft;
+  busy = false;
+  scrollers(node).forEach((x, i) => ([x.scrollTop, x.scrollLeft] = kept[i] ?? [0, 0]));
   if (!key) return;
   const next = [...node.querySelectorAll('[data-key]')].find(x => x.dataset.key === key);
   if (!next) return;
   if (text !== undefined) next.value = text;
   next.focus({preventScroll: true});
-  if (range) next.setSelectionRange(...range);
+  if (range && range[0] !== null) next.setSelectionRange(...range);
 }
 
 export function svgNode(text) {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   if (doc.querySelector('parsererror')) throw new Error('Схема не прочитана.');
   return document.importNode(doc.documentElement, true);
+}
+
+/** Щелчок после переноса или сдвига не должен ничего выделить под курсором. */
+export function swallowClick() {
+  const quiet = event => event.stopPropagation();
+  $('#view').addEventListener('click', quiet, {capture: true, once: true});
+  setTimeout(() => $('#view').removeEventListener('click', quiet, {capture: true}));
 }
 
 let timer;

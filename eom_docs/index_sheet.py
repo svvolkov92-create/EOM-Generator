@@ -7,12 +7,14 @@ from collections.abc import Sequence
 from eom_core.calc import Result
 from eom_core.tables import table
 
-from .sheet import FRAME, NORMAL, STAMP, Sheet, wrap
+from .sheet import FRAME, NORMAL, STAMP, Anchor, Sheet, wrap
 
 ROW, SMALL_ROW = 8.0, 5.6
+SMALL = 2.5
+CHAR = 0.75  # ширина знака Arial в долях высоты: ISOCPEUR уже, в графу войдёт и он
 LEFT, GAP = 27.0, 10.0
 COLUMNS = (14.0, 128.0, 34.0)
-DOCUMENTS = (44.0, 102.0, 30.0)
+DOCUMENTS = (54.0, 108.0, 26.0)
 WIDTH = sum(COLUMNS)
 TITLE = "Общие данные"
 OTHER_NORMS = (
@@ -96,8 +98,14 @@ def _table(
         left = x
         for j, (text, width) in enumerate(zip(cells, widths, strict=True)):
             sheet.box(left, base, width, row, NORMAL if i == 0 else 0.18)
-            limit = max(4, int(width / (size * 0.72)))
+            limit = max(4, int((width - 4) / (size * CHAR)))
             anchor = i == 0 or (j == 0 and head[0] == "Лист")
-            shown = wrap(text, limit, 1)[0] if text else ""
-            sheet.text(shown, left + (width / 2 if anchor else 2), base + row / 2 - size / 2, size, "middle" if anchor else "left")
+            x0 = left + (width / 2 if anchor else 2)
+            place: Anchor = "middle" if anchor else "left"
+            lines, height = wrap(text, limit, 1) if text else [], size
+            if row == ROW and lines and lines[0] != text:  # длинное название — мельче и, если нужно, в две строки
+                lines, height = wrap(text, int((width - 4) / (SMALL * CHAR)), 2), SMALL
+            for k, line in enumerate(lines):
+                y = base + row / 2 - height / 2 + (len(lines) - 1) * 1.8 - k * 3.6
+                sheet.text(line, x0, y, height, place)
             left += width

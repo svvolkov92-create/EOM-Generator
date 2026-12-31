@@ -85,7 +85,7 @@ def faults(result: Result) -> Table:
     rows: list[tuple[Cell, ...]] = []
     for item in _order(result):
         c, d = item.choice, item.choice.device
-        margin = min(c.conditions, key=lambda x: x.margin_percent)
+        margin = c.tight
         rows.append(
             (
                 _designation(result, item),

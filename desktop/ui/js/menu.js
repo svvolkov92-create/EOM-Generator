@@ -33,12 +33,13 @@ export function place(anchor) {
   node.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
 }
 
-/** items: [название, действие, признак] или null — черта. Признаки: 'main', 'danger', 'off'. */
+/** items: [название, действие, признак, пояснение], строка — подзаголовок, null — черта. Признаки: 'main', 'danger', 'off'. */
 export function openMenu(x, y, title, items) {
   const buttons = items.map(item => {
     if (!item) return h('hr');
-    const [text, action, mark] = item;
-    const button = h('button', {role: 'menuitem', class: mark, disabled: mark === 'off'}, text);
+    if (typeof item === 'string') return h('div', {class: 'mg'}, item);
+    const [text, action, mark, hint] = item;
+    const button = h('button', {role: 'menuitem', class: mark, disabled: mark === 'off', title: hint}, text, hint && h('small', {}, hint));
     button.addEventListener('click', () => {
       closeFloat();
       action();

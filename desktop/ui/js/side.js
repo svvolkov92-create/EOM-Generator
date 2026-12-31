@@ -2,7 +2,8 @@
 import {h, options} from './dom.js';
 import {boardOptions} from './dialogs.js';
 import {routeText} from './editor.js';
-import {boardOf, isManual, lengthOf, lineOf, ownerOf, pathTo, root, state} from './state.js';
+import {call} from './host.js';
+import {boardOf, feeders, isManual, lengthOf, lineOf, ownerOf, pathTo, refreshSide, root, state} from './state.js';
 import {BUILDS, CONTROLS, num, STOVES, typed} from './words.js';
 
 const row = (title, control) => h('div', {class: 'row'}, h('label', {}, title), control);
@@ -38,71 +39,143 @@ export function side() {
   const flag = (field, title, value) =>
     row(title, h('input', {type: 'checkbox', checked: value, 'aria-label': title, data: {...at(field), kind: 'flag'}}));
   return [
-    h('h3', {}, line.board_id ? boardOf(line.board_id).name : line.name),
-    h(
-      'p',
-      {},
-      `${pathTo(owner)
-        .map(b => b.name)
-        .join(' › ')}, QF${owner.lines.indexOf(line) + 1}`,
-    ),
-    r && h('p', {}, `${r.device}, ${r.cable}. ${sentence(r.decided_by)}.`),
-    line.board_id && state.page === 'tree' && h('button', {class: 'btn sm', data: {board: line.board_id}}, 'Открыть щит'),
-    decision(line, r, at),
+    head(line, r, owner),
+    r && path(line, r, owner),
     r && conditions(r),
-    r?.selectivity.length > 0 && neighbours(line, r),
-    group(
+    section('why', 'Почему такой кабель', () => why(line, r)),
+    r?.selectivity.length > 0 && section('neighbours', 'Селективность при КЗ', () => neighbours(line, r), verdict(r)),
+    section(
+      'line',
       'Линия',
-      !inFloor &&
-        row(
-          'Питается от',
-          h(
-            'select',
-            {class: 'inp', data: {key: `side/${line.id}/move`, move: line.id}, 'aria-label': 'Питается от'},
-            boardOptions(owner.id, line.board_id ? boardOf(line.board_id) : null),
+      () => [
+        !inFloor &&
+          row(
+            'Питается от',
+            h(
+              'select',
+              {class: 'inp', data: {key: `side/${line.id}/move`, move: line.id}, 'aria-label': 'Питается от'},
+              boardOptions(owner.id, line.board_id ? boardOf(line.board_id) : null),
+            ),
           ),
-        ),
-      owner === root() &&
-        choice(
-          'section',
-          'Секция шин',
-          [
-            [1, '1'],
-            [2, '2'],
-          ],
-          line.section,
-          'integer',
-        ),
-      row('Длина, м', h('button', {class: 'btn sm', data: {edit: 'length', line: line.id}}, num(lengthOf(line), 1))),
-      row(routeText(line), h('button', {class: 'btn sm', data: {edit: 'route', line: line.id}}, 'Прокладка…')),
-      number('moment_length_m', 'Приведённая длина, м', line.moment_length_m, true),
-      number('ambient_c', 'Температура, °C', line.ambient_c),
-      number('grouped', 'Кабелей рядом, пусто — как у щита', line.grouped, true),
-      line.board_id &&
-        row(
-          'Чем выполнена',
-          h(
-            'select',
-            {class: 'inp', 'aria-label': 'Чем выполнена', data: {key: at('build').key, build: line.id}},
-            options(Object.entries(BUILDS), line.build),
+        owner === root() &&
+          choice(
+            'section',
+            'Секция шин',
+            [
+              [1, '1'],
+              [2, '2'],
+            ],
+            line.section,
+            'integer',
           ),
+        row('Длина, м', h('button', {class: 'btn sm', data: {edit: 'length', line: line.id}}, num(lengthOf(line), 1))),
+        row(routeText(line), h('button', {class: 'btn sm', data: {edit: 'route', line: line.id}}, 'Прокладка…')),
+        number('moment_length_m', 'Приведённая длина, м', line.moment_length_m, true),
+        number('ambient_c', 'Температура, °C', line.ambient_c),
+        number('grouped', 'Кабелей рядом, пусто — как у щита', line.grouped, true),
+        line.board_id &&
+          row(
+            'Чем выполнена',
+            h(
+              'select',
+              {class: 'inp', 'aria-label': 'Чем выполнена', data: {key: at('build').key, build: line.id}},
+              options(Object.entries(BUILDS), line.build),
+            ),
+          ),
+        level(line, at),
+        !inFloor && flag('reserved', 'Два ввода через АВР', line.reserved),
+        line.load && choice('arc', 'УЗДП', ARC, line.arc === null ? '' : line.arc ? 'yes' : 'no', 'rule'),
+      ],
+      `${num(lengthOf(line), 1)} м, ${routeText(line)}`,
+    ),
+    section(
+      'load',
+      line.load ? 'Нагрузка и приёмник' : 'Нагрузка',
+      () => [
+        row(
+          line.fixed ? `Задано: ${num(line.fixed.p_kw)} кВт` : `Рр ${num(r?.p)} кВт`,
+          h('button', {class: 'btn sm', data: {edit: 'load', line: line.id}}, 'Изменить…'),
         ),
-      level(line, at),
-      !inFloor && flag('reserved', 'Два ввода через АВР', line.reserved),
-      line.load && choice('arc', 'УЗДП', ARC, line.arc === null ? '' : line.arc ? 'yes' : 'no', 'rule'),
+        line.fixed && h('p', {class: 'note'}, line.fixed.reason),
+        line.load?.kind === 'flats' && panelChoice(line, at),
+        line.load && !inFloor && consumer(line, number, choice, flag, at),
+        line.load && !inFloor && line.load.kind !== 'flats' && task(line, at),
+      ],
+      `${num(r?.p)} кВт, ${num(r?.current, 1)} А`,
     ),
-    group(
-      'Нагрузка',
-      row(
-        line.fixed ? `Задано: ${num(line.fixed.p_kw)} кВт` : `Рр ${num(r?.p)} кВт`,
-        h('button', {class: 'btn sm', data: {edit: 'load', line: line.id}}, 'Изменить…'),
-      ),
-      line.fixed && h('p', {class: 'note'}, line.fixed.reason),
-    ),
-    line.load?.kind === 'flats' && group('Квартира', panelChoice(line, at)),
-    line.load && !inFloor && consumer(line, number, choice, flag, at),
-    line.load && !inFloor && line.load.kind !== 'flats' && task(line, at),
   ];
+}
+
+/** Раскрытый раздел запоминается: у следующей линии он тоже открыт. */
+const section = (id, title, body, brief = '') => {
+  const open = state.open.has(id);
+  return h(
+    'details',
+    {class: 'sect', open, data: {section: id}},
+    h('summary', {}, title, brief && h('span', {}, brief)),
+    open && h('div', {class: 'inside'}, body()),
+  );
+};
+
+function head(line, r, owner) {
+  const failed = r ? r.conditions.filter(c => !c.ok).length : 0;
+  const pick = (kind, text, own) =>
+    h('button', {class: `pickb ${own ? 'man' : ''}`, data: {edit: kind, line: line.id}, title: 'Выбрать другой'}, text ?? '…');
+  return h(
+    'div',
+    {class: 'head'},
+    h(
+      'div',
+      {class: 'top'},
+      h('h3', {}, line.board_id ? boardOf(line.board_id).name : line.name),
+      h('span', {}, `${owner.name}, QF${owner.lines.indexOf(line) + 1}`),
+      r && h('span', {class: `lvl ${failed ? 'e' : 'o'}`}, failed ? `Не проходит: ${failed}` : 'Проходит все проверки'),
+    ),
+    h(
+      'div',
+      {class: 'picks'},
+      pick('device', r?.device, line.device_a),
+      pick('cable', r?.cable, line.cable_mm2 || line.brand),
+      line.board_id && state.page === 'tree' && h('button', {class: 'btn sm', data: {board: line.board_id}}, 'Открыть щит'),
+      isManual(line) && h('button', {class: 'btn sm', data: {auto: line.id}}, 'Вернуть автоматический подбор'),
+    ),
+    (line.device_a || line.cable_mm2) &&
+      row(
+        'Причина',
+        h('input', {
+          class: 'inp',
+          value: line.override_reason,
+          maxlength: 200,
+          'aria-label': 'Причина замены',
+          data: {key: `side/${line.id}/override_reason`, path: `${line.id}/override_reason`, kind: 'text'},
+        }),
+      ),
+  );
+}
+
+/** Путь тока от ВРУ до конца линии: где набегает потеря напряжения и как падает ток КЗ. */
+function path(line, r, owner) {
+  const {boards, lines} = state.result;
+  const feeds = feeders();
+  const stop = (name, drop, ik1, go) =>
+    h(
+      go ? 'button' : 'div',
+      {class: 'stop', ...(go && {data: {board: go}, title: 'Открыть щит'})},
+      h('b', {}, name),
+      h('small', {}, `ΔU ${num(drop)} %`),
+      h('small', {}, `Iк1 ${num(ik1, 0)} А`),
+    );
+  const leg = x => h('span', {class: 'leg'}, `${num(lengthOf(x), 1)} м`, h('small', {}, `${num(lines[x.id]?.mm2)} мм²`));
+  return h(
+    'div',
+    {class: 'way', role: 'group', 'aria-label': 'Путь от ВРУ'},
+    pathTo(owner).flatMap(b => {
+      const feeder = feeds.get(b.id)?.line;
+      return [feeder && leg(feeder), boards[b.id] && stop(b.name, boards[b.id].drop, boards[b.id].ik1_ka * 1000, b.id)];
+    }),
+    leg(line),
+    stop(line.board_id ? boardOf(line.board_id).name : 'конец линии', r.drop, r.ik1),
+  );
 }
 
 /** Элемент, вставленный вручную: надпись, размеры, спецификация. */
@@ -180,8 +253,7 @@ const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
 function consumer(line, number, choice, flag, at) {
   const l = line.load;
   const motor = l.kind === 'motor' || l.kind === 'fire' || l.kind === 'lift';
-  return group(
-    'Электроприёмник',
+  return [
     l.kind === 'flats' && choice('load.stove', 'Плиты', Object.entries(STOVES), l.stove),
     number('load.cos', 'cos φ, пусто — по СП', l.cos, true),
     motor && number('load.start_ratio', 'Кратность пуска', l.start_ratio),
@@ -212,7 +284,7 @@ function consumer(line, number, choice, flag, at) {
           h('input', {class: 'inp', value: l.demand_reason, 'aria-label': 'Причина', data: {...at('load.demand_reason'), kind: 'text'}}),
         ),
     ],
-  );
+  ];
 }
 
 const plain = (title, value, at, props = {}) =>
@@ -237,70 +309,103 @@ function panelChoice(line, at) {
 }
 
 function task(line, at) {
-  return group(
-    'Задание',
-    plain('Позиция', line.position, at('position')),
-    line.origin && h('p', {class: 'note'}, `Из файла: ${line.origin}`),
+  const {typical} = state.catalog;
+  return [
+    plain('Позиция по заданию', line.position, at('position')),
+    line.origin &&
+      h(
+        'p',
+        {class: 'note'},
+        line.origin === typical ? 'Мощность и длина из заготовки, проверьте по заданию.' : `Из файла: ${line.origin}`,
+      ),
+  ];
+}
+
+const TIGHT = 4; // сколько условий видно сразу
+
+/** Условия полосами, самое жёсткое сверху: полная полоса — запаса нет. */
+function conditions(r) {
+  const all = [...r.conditions, ...r.extra_conditions];
+  const order = all.filter(c => !(c.exact && c.ok)).sort((a, b) => Number(a.ok) - Number(b.ok) || a.margin - b.margin);
+  const whole = state.open.has('conditions');
+  const shown = whole ? [...order, ...all.filter(c => c.exact && c.ok)] : order.slice(0, TIGHT);
+  return h(
+    'div',
+    {class: 'conds'},
+    shown.map(c => {
+      const share = c.at_most ? c.value / c.limit : c.limit / c.value;
+      const used = c.ok ? Math.max(3, Math.min(100, share * 100)) : 100;
+      return h(
+        'div',
+        {class: `cond ${c.ok ? (c.margin < 10 && !c.exact ? 'near' : '') : 'no'}`, title: c.source},
+        h('span', {}, c.title),
+        h('i', {class: 'bar'}, h('i', {width: `${used}%`})),
+        h('span', {}, `${num(c.value)} ${c.at_most ? '≤' : '≥'} ${num(c.limit)} ${c.unit}`),
+      );
+    }),
+    all.length > TIGHT &&
+      h('button', {class: 'lnk', data: {unfold: 'conditions'}}, whole ? 'Только самые жёсткие' : `Все условия: ${all.length}`),
   );
 }
 
-function conditions(r) {
-  return h(
-    'div',
-    {},
-    [...r.conditions, ...r.extra_conditions].map(c =>
-      h(
-        'div',
-        {class: 'cond', title: c.source},
-        h('span', {class: c.ok ? 'ok' : 'no'}, c.ok ? '✓' : '✕'),
-        h('span', {}, c.title),
-        h('span', {}, `${num(c.value)} ${c.at_most ? '≤' : '≥'} ${num(c.limit)} ${c.unit}`),
+// --- почему такой кабель --------------------------------------------------------------------------------------------
+
+const ladder = {result: null, id: '', cables: null};
+
+/** Лестница сечений: на чём не прошло каждое меньшее. Варианты считает модуль, поэтому приходят чуть позже. */
+function why(line, r) {
+  if (!r) return h('p', {class: 'note'}, 'Считаю…');
+  if (ladder.result !== state.result || ladder.id !== line.id) {
+    Object.assign(ladder, {result: state.result, id: line.id, cables: null});
+    call('offers', {project: state.project, line_id: line.id})
+      .then(answer => (ladder.id === line.id ? (ladder.cables = answer.cables) : null))
+      .catch(() => (ladder.cables = []))
+      .then(refreshSide);
+  }
+  if (!ladder.cables) return h('p', {class: 'note'}, 'Считаю варианты…');
+  const same = ladder.cables.filter(c => c.brand === r.brand && c.mm2 <= r.mm2).sort((a, b) => a.mm2 - b.mm2);
+  return [
+    h('p', {class: 'note'}, `${sentence(r.decided_by)}.`),
+    h(
+      'ol',
+      {class: 'ladder'},
+      same.map(c =>
+        h(
+          'li',
+          {class: c.current ? 'on' : c.problems.length ? 'no' : ''},
+          h('b', {}, `${num(c.mm2)} мм²`),
+          c.current
+            ? isManual(line)
+              ? ' — выбрал инженер'
+              : ' — первое, которое проходит все проверки'
+            : ` — ${c.problems.length ? c.problems.join('; ') : 'подходит'}`,
+        ),
       ),
     ),
     r.options.length > 1 && h('p', {class: 'note'}, `Ещё подходят: ${r.options.slice(1).join('; ')}.`),
-  );
+    h('button', {class: 'btn sm', data: {edit: 'cable', line: line.id}}, 'Выбрать другой…'),
+  ];
 }
 
 const VERDICTS = {full: ['ok', 'полная'], partial: ['ok', 'частичная'], none: ['no', 'нет']};
+const verdict = r => VERDICTS[r.selectivity[0].verdict][1];
 
 /** Селективность с аппаратом выше и с самым неудобным ниже. */
 function neighbours(line, r) {
-  return group(
-    'Селективность при КЗ',
+  return [
     r.selectivity.map(x => {
       const [mark, title] = VERDICTS[x.verdict];
       const limit = x.verdict === 'partial' ? `, до ${num(x.limit, 0)} из ${num(x.fault, 0)} А` : '';
       return h(
         'div',
-        {class: 'cond', title: 'До этого тока верхний аппарат мгновенно не сработает'},
+        {class: 'pair', title: 'До этого тока верхний аппарат мгновенно не сработает'},
         h('span', {class: mark}, mark === 'ok' ? '✓' : '✕'),
         h('span', {}, x.with),
         h('span', {}, `${title}${limit}`),
       );
     }),
     h('button', {class: 'btn sm', data: {curves: line.id}}, 'Показать кривые'),
-  );
-}
-
-function decision(line, r, at) {
-  const button = (kind, text) => h('button', {class: 'btn sm', data: {edit: kind, line: line.id}}, text);
-  return group(
-    'Аппарат и кабель',
-    row(r?.device ?? 'Автомат', button('device', 'Выбрать…')),
-    row(r?.cable ?? 'Кабель', button('cable', 'Выбрать…')),
-    (line.device_a || line.cable_mm2) &&
-      row(
-        'Причина',
-        h('input', {
-          class: 'inp',
-          value: line.override_reason,
-          maxlength: 200,
-          'aria-label': 'Причина замены',
-          data: {...at('override_reason'), kind: 'text'},
-        }),
-      ),
-    isManual(line) && h('button', {class: 'btn sm', data: {auto: line.id}}, 'Вернуть автоматический подбор'),
-  );
+  ];
 }
 
 function house() {

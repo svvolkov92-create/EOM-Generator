@@ -2,6 +2,7 @@
 import {attempt, moveLine, removeBoard, removeLine, setKind} from './actions.js';
 import {$, ask, h, options, svgNode, toast} from './dom.js';
 import {call, pickFolder, pickTable} from './host.js';
+import {numbersOf, questionnaire} from './start.js';
 import {below, boardOf, change, feeders, isManual, lineOf, ownerOf, pathTo, root, select, state} from './state.js';
 import {BUILDS, KINDS, num, parse, PHASES, typed} from './words.js';
 
@@ -173,109 +174,76 @@ export async function floorForm(parentId) {
   const ways = state.catalog.ways.map(w => [w.id, w.title]);
   const list = (name, value, pairs) => h('select', {class: 'inp', name}, options(pairs, value));
   const old = place.lines.some(l => l.load?.kind === 'flats' || (l.board_id && boardOf(l.board_id).floors.length));
-  const answer = h('div', {class: 'answer', role: 'status'});
   const part = (title, ...items) => h('fieldset', {class: 'fs2'}, h('legend', {}, title), items);
-  const body = [
-    h(
-      'div',
-      {class: 'cols'},
-      part(
-        'Этажи и квартиры',
-        field('Питание от', h('select', {class: 'inp', name: 'parent_id'}, boardOptions(place.id))),
-        field('Первый жилой этаж', digits('first_floor', 2)),
-        field('Последний жилой этаж', digits('last_floor', state.project.info.floors)),
-        field('Щитов на этаже', digits('boards_per_floor', 1)),
-        field('Квартир на щит', digits('flats_per_board', 4)),
-        field('Номер первой квартиры', digits('first_flat', 1)),
-        field(
-          'Плиты',
-          list('stove', 'electric', [
-            ['electric', 'электрические'],
-            ['gas', 'газовые'],
-            ['lpg', 'сжиженный газ'],
-          ]),
-        ),
-        field('Обозначение щита', box('mask', 'ЩЭ{этаж}.{щит}')),
+  const body = h(
+    'div',
+    {class: 'cols'},
+    part(
+      'Этажи и квартиры',
+      field('Питание от', h('select', {class: 'inp', name: 'parent_id'}, boardOptions(place.id))),
+      field('Первый жилой этаж', digits('first_floor', 2)),
+      field('Последний жилой этаж', digits('last_floor', state.project.info.floors)),
+      field('Щитов на этаже', digits('boards_per_floor', 1)),
+      field('Квартир на щит', digits('flats_per_board', 4)),
+      field('Номер первой квартиры', digits('first_flat', 1)),
+      field(
+        'Плиты',
+        list('stove', 'electric', [
+          ['electric', 'электрические'],
+          ['gas', 'газовые'],
+          ['lpg', 'сжиженный газ'],
+        ]),
       ),
-      part(
-        'Стояк',
-        field('Этажей на одну линию', digits('floors_per_riser', 6)),
-        field('Высота этажа, м', digits('floor_height_m', 3)),
-        field('До щита первого этажа, м', digits('base_m', 30), 'по трассе от щита питания'),
-        field('Чем выполнен', list('riser_build', 'multi', Object.entries(BUILDS))),
-        field('Прокладка стояка', list('riser_way', 'tray', ways)),
-        field(
-          'Марка стояка',
-          list('riser_brand', '', [['', 'из подбора'], ...state.catalog.brands.filter(b => !b.fire).map(b => [b.name, b.name])]),
-        ),
-      ),
-      part(
-        'Линия к квартире',
-        field('Длина, м', digits('flat_line_m', 10)),
-        field('Прокладка', list('flat_way', 'pvc', ways)),
-        field('Диаметр трубы, мм', digits('flat_diameter_mm', 32)),
-        field(
-          'Квартирный щит',
-          list('panel', 'full', [
-            ['full', 'ЩК с разводкой'],
-            ['bare', 'ЩК без разводки'],
-            ['', 'не показывать'],
-          ]),
-        ),
-        tick('three_phase_flats', 'Трёхфазный ввод', false),
-        tick('arc', 'УЗДП в этажном щите', true),
-        old && tick('replace_flats', 'Убрать прежние квартиры и стояки у этого щита', true),
+      field('Обозначение щита', box('mask', 'ЩЭ{этаж}.{щит}')),
+    ),
+    part(
+      'Стояк',
+      field('Этажей на одну линию', digits('floors_per_riser', 6)),
+      field('Высота этажа, м', digits('floor_height_m', 3)),
+      field('До щита первого этажа, м', digits('base_m', 30), 'по трассе от щита питания'),
+      field('Чем выполнен', list('riser_build', 'multi', Object.entries(BUILDS))),
+      field('Прокладка стояка', list('riser_way', 'tray', ways)),
+      field(
+        'Марка стояка',
+        list('riser_brand', '', [['', 'из подбора'], ...state.catalog.brands.filter(b => !b.fire).map(b => [b.name, b.name])]),
       ),
     ),
-    answer,
-  ];
-  let made = null;
-  let turn = 0;
-  let asked = '';
-  const read = () => {
-    const data = new FormData($('#dialog form'));
-    const form = Object.fromEntries(data);
-    for (const name of [...NUMBERS, 'flat_diameter_mm']) form[name] = parse(form[name]);
-    const bad = NUMBERS.find(name => typeof form[name] !== 'number') ?? (form.flat_diameter_mm === undefined && 'flat_diameter_mm');
-    for (const node of $('#dialog').querySelectorAll('input.inp')) node.classList.toggle('bad', node.name === bad);
-    for (const name of ['three_phase_flats', 'arc', 'replace_flats']) form[name] = data.has(name);
-    form.riser_brand ||= null;
-    return bad ? null : form;
-  };
-  const preview = async () => {
-    const form = read();
-    const answers = JSON.stringify(form);
-    // Уход из поля повторяет событие с теми же ответами: кнопка не должна гаснуть под щелчком.
-    if (answers === asked) return undefined;
-    asked = answers;
-    const now = ++turn;
-    const ok = $('#dialog .btn.pri');
-    made = null;
-    ok.disabled = true;
-    if (!form) return (answer.textContent = 'Заполните числа.');
-    await new Promise(resolve => setTimeout(resolve, 200));
-    if (now !== turn) return undefined;
-    try {
-      const result = await call('floors', {project: state.project, form});
-      if (now !== turn) return undefined;
-      made = result;
-      ok.disabled = false;
-      const {names} = result;
-      const last = form.first_flat + result.flats - 1;
-      answer.textContent =
-        `Стояков ${result.risers}, этажных щитов ${names.length}: ${names[0]} … ${names.at(-1)}. ` +
-        `Квартир ${result.flats}, № ${form.first_flat}–${last}.`;
-    } catch (error) {
-      if (now === turn) answer.textContent = error.message;
-    }
-    return undefined;
-  };
-  const waiting = ask('Этажные щиты', body, [CANCEL, ['ok', 'Создать щиты и схемы', true]], true);
-  for (const node of body) for (const name of ['input', 'change']) node.addEventListener(name, preview);
-  preview();
-  const {choice, fields} = await waiting;
-  turn += 1;
-  if (!choice || !made) return;
+    part(
+      'Линия к квартире',
+      field('Длина, м', digits('flat_line_m', 10)),
+      field('Прокладка', list('flat_way', 'pvc', ways)),
+      field('Диаметр трубы, мм', digits('flat_diameter_mm', 32)),
+      field(
+        'Квартирный щит',
+        list('panel', 'full', [
+          ['full', 'ЩК с разводкой'],
+          ['bare', 'ЩК без разводки'],
+          ['', 'не показывать'],
+        ]),
+      ),
+      tick('three_phase_flats', 'Трёхфазный ввод', false),
+      tick('arc', 'УЗДП в этажном щите', true),
+      old && tick('replace_flats', 'Убрать прежние квартиры и стояки у этого щита', true),
+    ),
+  );
+  const done = await questionnaire({
+    title: 'Этажные щиты',
+    body,
+    ok: 'Создать щиты и схемы',
+    read: data => {
+      const numbers = numbersOf(data, NUMBERS);
+      const diameter = parse(data.get('flat_diameter_mm'));
+      if (!numbers || diameter === undefined) return null;
+      const flags = Object.fromEntries(['three_phase_flats', 'arc', 'replace_flats'].map(name => [name, data.has(name)]));
+      return {...Object.fromEntries(data), ...numbers, ...flags, flat_diameter_mm: diameter, riser_brand: data.get('riser_brand') || null};
+    },
+    make: form => call('floors', {project: state.project, form}),
+    tell: ({names, risers, flats}, form) =>
+      `Стояков ${risers}, этажных щитов ${names.length}: ${names[0]} … ${names.at(-1)}. ` +
+      `Квартир ${flats}, № ${form.first_flat}–${form.first_flat + flats - 1}.`,
+  });
+  if (!done) return;
+  const {made, fields} = done;
   change(project => {
     project.boards = made.project.boards;
     project.info.levels = made.project.info.levels;
@@ -370,11 +338,6 @@ export async function removeAsked(id) {
   }
   return removeBoard(line.board_id);
 }
-
-export const pathText = board =>
-  pathTo(board)
-    .map(b => b.name)
-    .join(' › ');
 
 // --- нагрузки из Excel ----------------------------------------------------------------------------------------------
 

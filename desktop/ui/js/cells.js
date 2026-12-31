@@ -119,3 +119,68 @@ document.addEventListener('keydown', event => {
   change(() => (field === 'kind' ? setKind(lineOf(here.line), value) : put(lineOf(here.line), field, value)));
   [...document.querySelectorAll('#page [data-key]')].find(x => x.dataset.key === key)?.focus();
 });
+
+// --- клавиатура -----------------------------------------------------------------------------------------------------
+
+const CONTROL = 'input:not([type=checkbox]), select, button';
+
+/** Ячейка в соседней строке: та же графа. Ниже последней линии — пустая строка для новой. */
+function beside(cell, step) {
+  const row = cell.parentElement;
+  const rows = [...row.parentElement.children].filter(x => x.matches('[data-pick], .fresh'));
+  const next = rows[rows.indexOf(row) + step];
+  if (!next) return null;
+  return next.matches('.fresh') ? next.querySelector('input') : next.children[cell.cellIndex]?.querySelector(CONTROL);
+}
+
+function along(cell, step) {
+  for (let next = cell; (next = step > 0 ? next.nextElementSibling : next.previousElementSibling); ) {
+    const control = !next.matches('.c0, .ends') && next.querySelector(CONTROL);
+    if (control) return control;
+  }
+  return null;
+}
+
+/** Курсор на краю текста или текст выделен целиком: стрелка уходит в соседнюю ячейку. */
+function atEdge(node, step) {
+  if (node.tagName !== 'INPUT') return true;
+  const {selectionStart: from, selectionEnd: to, value} = node;
+  if (value && from === 0 && to === value.length) return true;
+  return from === to && (step < 0 ? from === 0 : to === value.length);
+}
+
+function go(node) {
+  if (!node) return;
+  node.focus();
+  node.select?.();
+  node.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+
+document.addEventListener('keydown', event => {
+  const node = event.target;
+  const cell = node.closest?.('.lines td');
+  if (!cell || event.ctrlKey || event.metaKey || event.altKey) return;
+  const rows =
+    {ArrowUp: -1, ArrowDown: 1}[event.key] ?? (event.key === 'Enter' && node.tagName !== 'BUTTON' ? (event.shiftKey ? -1 : 1) : 0);
+  const cells = {ArrowLeft: -1, ArrowRight: 1}[event.key] ?? 0;
+  if (!rows && !(cells && atEdge(node, cells))) return;
+  event.preventDefault();
+  go(rows ? beside(cell, rows) : along(cell, cells));
+});
+
+/** Первая буква в пустой строке превращает её в линию; набор продолжается в том же поле. */
+document.addEventListener('input', event => {
+  const node = event.target;
+  if (!node.dataset.fresh || !node.value.trim()) return;
+  const name = node.value;
+  addLines(
+    boardOf(state.board),
+    1,
+    ([line]) => {
+      line.name = name;
+      node.dataset.key = `${line.id}/name`;
+      state.line = line.id;
+    },
+    true,
+  );
+});

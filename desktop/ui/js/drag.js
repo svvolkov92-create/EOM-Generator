@@ -1,6 +1,6 @@
 // Перенос щитов и линий мышью: строки таблицы и дерево слева — средствами браузера, структурная схема — своими.
 import {moveLine} from './actions.js';
-import {$, h} from './dom.js';
+import {h, swallowClick} from './dom.js';
 import {feeders, root, state} from './state.js';
 
 let dragged = null;
@@ -80,12 +80,9 @@ document.addEventListener('pointerup', event => {
   const place = target(event);
   const line = feeders().get(grab.board)?.line;
   release();
-  $('#view').addEventListener('click', stop, {capture: true, once: true}); // отпускание кнопки — ещё не щелчок по щиту
-  setTimeout(() => $('#view').removeEventListener('click', stop, {capture: true}));
+  swallowClick(); // отпускание кнопки — ещё не щелчок по щиту
   if (place && line) moveLine(line.id, place.drop, place.section);
   return undefined;
 });
 document.addEventListener('pointercancel', release);
 document.addEventListener('keydown', event => event.key === 'Escape' && release());
-
-const stop = event => event.stopPropagation();

@@ -1,31 +1,26 @@
 // Страницы: что инженер вводит и что получает.
 import {selectedBoard} from './actions.js';
+import {board} from './board.js';
+import {checks} from './checks.js';
 import {h, options} from './dom.js';
-import {routeText} from './editor.js';
-import {COLUMNS} from './cells.js';
 import {comparisonIsOld, seriesText} from './exchange.js';
-import {below, boardOf, errors, feeders, lengthOf, lineOf, pathTo, root, state} from './state.js';
-import {BONDS, BURN, KINDS, MODES, num, PHASES, ROLES, typed} from './words.js';
+import {faults} from './faults.js';
+import {badge, issuesOf} from './nav.js';
+import {release} from './release.js';
+import {below, boardOf, lengthOf, pathTo, root, state} from './state.js';
+import {BONDS, BURN, MODES, num, typed} from './words.js';
 
 const input = (path, value, props = {}) =>
   h('input', {class: 'inp', value: typed(value), data: {key: path, path, kind: 'number'}, inputmode: 'decimal', ...props});
 const textInput = (path, value, label) => h('input', {class: 'inp', value, data: {key: path, path, kind: 'text'}, 'aria-label': label});
 
-export const issuesOf = id => state.result?.issues.filter(i => i.board === id) ?? [];
-
-export function badge(issues) {
-  const bad = issues.filter(i => i.level === 'error').length;
-  if (bad) return h('span', {class: 'b e', title: 'Ошибки'}, bad);
-  return issues.length ? h('span', {class: 'b w', title: 'Предупреждения'}, issues.length) : null;
-}
-
-const heading = (title, text, ...buttons) =>
+export const heading = (title, text, ...buttons) =>
   h('div', {class: 'ph'}, h('h1', {}, title), text && h('p', {}, text), h('div', {class: 'r'}, buttons));
 
-const table = (columns, rows, props = {class: 'ro'}) =>
+export const table = (columns, rows, props = {class: 'ro'}) =>
   h(
     'div',
-    {class: 'card'},
+    {class: 'card', data: {scroll: 'table'}},
     h(
       'table',
       props,
@@ -185,303 +180,6 @@ function inputCells() {
   ];
 }
 
-// --- щит ------------------------------------------------------------------------------------------------------------
-
-function board() {
-  const b = boardOf(state.board);
-  const feeder = feeders().get(b.id);
-  const r = state.result?.boards[b.id];
-  const chain = pathTo(b);
-  const inFloor = b.floors.length > 0;
-  const flat = b.role === 'flat';
-  return [
-    h(
-      'div',
-      {class: 'ph'},
-      h(
-        'div',
-        {class: 'crumb'},
-        chain.map((x, i) => [i ? ' › ' : '', x === b ? x.name : h('button', {class: 'lnk', data: {board: x.id}}, x.name)]),
-      ),
-      h('input', {class: 'name', value: b.name, data: {key: `name-${b.id}`, rename: b.id}, 'aria-label': 'Имя щита'}),
-      h(
-        'p',
-        {},
-        feeder
-          ? `Питание от ${feeder.board.name}, ${num(lengthOf(feeder.line), 1)} м`
-          : flat
-            ? flatUse(b)
-            : 'Вводно-распределительное устройство',
-      ),
-      h(
-        'div',
-        {class: 'r'},
-        h('button', {class: 'btn sm pri', data: {act: 'addLine'}}, inFloor ? 'Добавить квартиру' : 'Добавить линию'),
-        !inFloor && !flat && h('button', {class: 'btn sm', data: {act: 'addBoard'}}, 'Добавить щит'),
-        !inFloor && !flat && h('button', {class: 'btn sm', data: {act: 'floors'}}, 'Этажные щиты…'),
-        h('button', {class: 'btn sm', data: {act: 'autoSelect'}}, 'Подобрать кабели и автоматы…'),
-        !inFloor && h('button', {class: 'btn sm', data: {act: 'balance'}, disabled: r?.phase !== 'ABC'}, 'Разложить по фазам'),
-        (feeder || flat) && h('button', {class: 'btn sm', data: {act: 'removeBoard'}}, 'Удалить щит'),
-      ),
-    ),
-    r && summary(b, r),
-    traits(b),
-    table(
-      [
-        ['№', 1],
-        ['Потребитель'],
-        ['Вид нагрузки'],
-        ['Кол.', 1],
-        ['Р одного, кВт', 1],
-        ['Фаза'],
-        ['L, м', 1],
-        ['Прокладка'],
-        ['Этаж'],
-        ['Iр, А', 1],
-        ['Аппарат'],
-        ['Кабель'],
-        ['ΔU, %', 1],
-        ['Iк1, А', 1],
-        [''],
-      ],
-      b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 15}, 'Линий пока нет.')),
-      {},
-    ),
-    !inFloor &&
-      h(
-        'p',
-        {class: 'note'},
-        `Блок ячеек из Excel вставляется в таблицу по Ctrl+V. Порядок граф: ${COLUMNS.join(', ')}. Ctrl+D — повторить значение сверху.`,
-      ),
-    inFloor && floorTable(b),
-  ];
-}
-
-const flatUse = b => {
-  const count = state.project.boards.reduce(
-    (sum, x) => sum + x.lines.filter(l => l.panel_id === b.id).reduce((n, l) => n + l.load.qty, 0) * Math.max(1, x.floors.length),
-    0,
-  );
-  return count
-    ? `Типовой щит, квартир: ${count}. Расчёт — для самой удалённой.`
-    : 'Типовой щит. Назначьте его квартирам: линия к квартире → «Квартирный щит».';
-};
-
-/** Свойства щита: от них зависят проверки, учёт и допустимые токи. */
-function traits(b) {
-  const at = name => ({key: `@${b.id}/${name}`, path: `@${b.id}/${name}`});
-  const flag = (name, title) =>
-    h('label', {class: 'tr1'}, h('input', {type: 'checkbox', checked: b[name], data: {...at(name), kind: 'flag'}}), title);
-  const own = feeders().has(b.id) && !b.floors.length;
-  return h(
-    'div',
-    {class: 'sum traits'},
-    own &&
-      h(
-        'label',
-        {class: 'tr1'},
-        'Назначение',
-        h(
-          'select',
-          {class: 'inp', 'aria-label': 'Назначение', data: {...at('role'), kind: 'choice'}},
-          options(Object.entries(ROLES), b.role),
-        ),
-      ),
-    b.role !== 'flat' &&
-      h(
-        'label',
-        {class: 'tr1', title: 'Сколько кабелей этого щита лежит вплотную в лотке или коробе. От этого зависит допустимый ток.'},
-        'Кабелей рядом в лотке',
-        h('input', {
-          class: `inp n ${b.grouped === null ? 'ask' : ''}`,
-          value: typed(b.grouped),
-          placeholder: 'задайте',
-          inputmode: 'numeric',
-          'aria-label': 'Кабелей рядом в лотке',
-          'data-empty': 'null',
-          data: {...at('grouped'), kind: 'number'},
-        }),
-      ),
-    own && flag('meter', 'Счётчик на вводе'),
-    own && flag('tenant', 'Встроенное помещение'),
-    h(
-      'label',
-      {class: 'tr1'},
-      'Корпус, IP',
-      h('input', {class: 'inp', value: b.enclosure, maxlength: 200, 'aria-label': 'Корпус, IP', data: {...at('enclosure'), kind: 'text'}}),
-    ),
-    levelList(),
-  );
-}
-
-const levelList = () =>
-  h(
-    'datalist',
-    {id: 'levels'},
-    state.project.info.levels.map(x => h('option', {value: x})),
-  );
-
-/** Одинаковые щиты стояка: имя, высота от нижнего щита и номера квартир. */
-function floorTable(b) {
-  const cell = (i, name, value, title, kind = 'number') => {
-    const path = `@${b.id}/floors.${i}.${name}`;
-    return h('input', {
-      class: kind === 'text' ? 'inp nm' : 'inp n',
-      value: typed(value),
-      data: {key: path, path, kind},
-      'aria-label': title,
-    });
-  };
-  return h(
-    'div',
-    {class: 'card'},
-    h('h2', {}, `Этажные щиты стояка: ${b.floors.length}`),
-    h(
-      'table',
-      {},
-      h(
-        'thead',
-        {},
-        h(
-          'tr',
-          {},
-          h('th', {}, 'Щит'),
-          ['Этаж', 'От нижнего щита, м', 'Первая квартира', 'Последняя'].map(t => h('th', {class: 'n'}, t)),
-        ),
-      ),
-      h(
-        'tbody',
-        {},
-        b.floors.map((f, i) =>
-          h(
-            'tr',
-            {},
-            h('td', {}, cell(i, 'name', f.name, 'Обозначение щита', 'text')),
-            h('td', {class: 'n'}, f.number),
-            h('td', {class: 'n'}, cell(i, 'offset_m', f.offset_m, 'От нижнего щита, м')),
-            h('td', {class: 'n'}, cell(i, 'first_flat', f.first_flat, 'Номер первой квартиры')),
-            h('td', {class: 'n'}, b.lines.length ? f.first_flat + b.lines.length - 1 : '—'),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-const percent = (current, rated) => `${num((100 * current) / rated, 0)} %`;
-
-function summary(b, r) {
-  const feeder = state.result.lines[feeders().get(b.id)?.line.id];
-  const value = (title, text) => h('span', {}, `${title} `, h('b', {}, text));
-  const top = Math.max(...Object.values(r.worst.phases), 0.001);
-  const phases =
-    r.phase === 'ABC'
-      ? [
-          'Фазы ',
-          ...Object.entries(r.worst.phases).flatMap(([name, kva]) => [`${name} `, h('i', {width: `${Math.round((kva / top) * 46)}px`})]),
-          ` разница ${num(r.worst.skew, 0)} %`,
-        ]
-      : [b.role === 'flat' ? 'Однофазный' : `Однофазный, фаза ${r.phase}`];
-  return h(
-    'div',
-    {class: 'sum'},
-    value('Установлено', `${num(r.worst.installed)} кВт`),
-    value('Расчётная', `${num(r.worst.p)} кВт`),
-    value('cos φ', num(r.worst.cos)),
-    value('Ток', `${num(r.worst.current, 1)} А`),
-    b === root()
-      ? state.result.inputs.map(i => value(`Ввод ${i.section}`, `${i.breaker}, загрузка ${percent(i.current, i.rated)}`))
-      : value('На вводе', r.switch),
-    feeder && value('Загрузка автомата линии', percent(r.worst.current, feeder.rated)),
-    h('span', {class: 'phs'}, phases),
-  );
-}
-
-function lineRow(line, index, boardResult) {
-  const r = state.result?.lines[line.id];
-  const l = line.load;
-  const at = field => `${line.id}/${field}`;
-  const inFloor = boardOf(state.board).floors.length > 0;
-  const edit = (field, text, title) => h('button', {class: 'cellb', data: {edit: field, line: line.id}, title}, text || '—');
-  const bad = r?.conditions.some(c => !c.ok);
-  const fixed = boardResult && boardResult.phase !== 'ABC';
-  return h(
-    'tr',
-    {class: state.line === line.id && 'sel', data: {pick: line.id, menu: line.id}},
-    h('td', {class: 'n'}, index + 1),
-    h(
-      'td',
-      {},
-      h('input', {class: 'inp nm', value: line.name, data: {key: at('name'), path: at('name'), kind: 'text'}, 'aria-label': 'Потребитель'}),
-    ),
-    h(
-      'td',
-      {},
-      inFloor
-        ? 'Квартира'
-        : l
-          ? h(
-              'select',
-              {class: 'inp kd', data: {key: at('kind'), setKind: line.id}, 'aria-label': 'Вид нагрузки'},
-              options(Object.entries(KINDS), l.kind),
-            )
-          : h('button', {class: 'lnk', data: {board: line.board_id}}, 'Щит, открыть'),
-    ),
-    h('td', {class: 'n'}, l && (inFloor ? 1 : input(at('load.qty'), l.qty, {class: 'inp n', 'aria-label': 'Количество'}))),
-    h(
-      'td',
-      {class: `n ${line.fixed ? 'man' : ''}`},
-      l && l.kind !== 'flats' && !line.fixed
-        ? input(at('load.unit_kw'), l.unit_kw, {class: 'inp n', 'aria-label': 'Мощность одного, кВт'})
-        : edit('load', num(r?.p), line.fixed ? `Задана инженером: ${line.fixed.reason}` : 'Расчётная нагрузка'),
-    ),
-    h(
-      'td',
-      {},
-      fixed
-        ? boardOf(state.board).role === 'flat'
-          ? 'L'
-          : boardResult.phase
-        : h(
-            'select',
-            {class: 'inp', data: {key: at('phase'), path: at('phase'), kind: 'choice', k: 'ph'}, 'aria-label': 'Фаза'},
-            options(PHASES, line.phase),
-          ),
-    ),
-    h(
-      'td',
-      {class: 'n'},
-      line.route.length === 1
-        ? input(at('route.0.length_m'), line.route[0].length_m, {class: 'inp n', 'aria-label': 'Длина, м'})
-        : edit('route', num(lengthOf(line), 1), 'Длина по участкам'),
-    ),
-    h('td', {}, edit('route', routeText(line), 'Способ прокладки')),
-    h(
-      'td',
-      {},
-      h('input', {
-        class: 'inp lv',
-        value: line.level,
-        list: 'levels',
-        data: {key: at('level'), path: at('level'), kind: 'text'},
-        'aria-label': 'Этаж',
-      }),
-    ),
-    h('td', {class: 'n'}, num(r?.current, 1)),
-    h('td', {class: line.device_a && 'man'}, r && edit('device', `${r.device}${r.extras ? `, ${r.extras}` : ''}`, 'Выбрать автомат')),
-    h('td', {class: bad ? 'bad' : (line.cable_mm2 || line.brand) && 'man'}, r && edit('cable', r.cable, 'Выбрать кабель')),
-    h('td', {class: 'n'}, num(r?.drop)),
-    h('td', {class: 'n'}, num(r?.ik1, 0)),
-    h(
-      'td',
-      {},
-      l && h('button', {class: 'ic', data: {copy: line.id}, title: 'Повторить линию', 'aria-label': 'Повторить линию'}, '⧉'),
-      l && h('button', {class: 'ic', data: {remove: line.id}, title: 'Удалить линию', 'aria-label': 'Удалить линию'}, '✕'),
-      h('button', {class: 'ic', data: {more: line.id}, title: 'Меню, то же по правой кнопке', 'aria-label': 'Меню'}, '⋯'),
-    ),
-  );
-}
-
 // --- исходные данные ------------------------------------------------------------------------------------------------
 
 const field = (title, control, note, assumed) =>
@@ -621,6 +319,16 @@ function project() {
     ),
     ownCatalog(),
   ];
+}
+
+/** Все поля страницы для строки «Найти или сделать»: берутся с самой страницы, второго списка нет. */
+export function settingsHere() {
+  const rows = h('div', {}, project()).querySelectorAll('.f');
+  return [...rows].flatMap(row => {
+    const key = row.querySelector('[data-key]')?.dataset.key;
+    const note = row.querySelector('small')?.textContent ?? '';
+    return key ? [{title: row.querySelector('label').firstChild.textContent, note, key}] : [];
+  });
 }
 
 /** Серии других изготовителей, загруженные из Excel. */
@@ -906,44 +614,6 @@ function loads() {
   return [heading('Расчёт нагрузок', 'СП 256.1325800.2016 с Изменением № 9, раздел 7'), list];
 }
 
-function checks() {
-  const {issues} = state.result;
-  const where = i => [i.board && boardOf(i.board)?.name, i.line && `«${lineOf(i.line)?.name}»`].filter(Boolean).join(', ');
-  return [
-    heading('Проверки', `Ошибок ${errors().length}, предупреждений ${issues.length - errors().length}. Пока есть ошибки, выпуск закрыт.`),
-    h(
-      'div',
-      {class: 'card'},
-      issues.map(i =>
-        h(
-          'div',
-          {class: 'chk'},
-          h('span', {class: `lvl ${i.level === 'error' ? 'e' : 'w'}`}, i.level === 'error' ? 'Ошибка' : 'Внимание'),
-          h('div', {}, h('b', {}, i.title), where(i) && ` · ${where(i)}`, h('p', {}, i.detail, i.norm && ` ${i.norm}.`)),
-          i.board && h('button', {class: 'btn sm', data: {goto: i.board, line: i.line}}, 'Показать'),
-          i.code === 'marks' && h('button', {class: 'btn sm', data: {act: 'removeStray'}}, 'Удалить элементы'),
-        ),
-      ),
-      !issues.length && h('div', {class: 'chk'}, h('span', {class: 'lvl o'}, 'Чисто'), h('div', {}, 'Замечаний нет.')),
-    ),
-  ];
-}
-
-/** Главное сверху: сколько линий прошло и где меньше всего запас. */
-function faultsSummary() {
-  const lines = Object.values(state.result.lines);
-  const failed = lines.filter(r => r.conditions.some(c => !c.ok)).length;
-  const alone = lines.filter(r => r.selectivity[0]?.verdict === 'none').length;
-  const value = (title, text, bad) => h('span', {}, `${title} `, h('b', {class: bad && 'bad'}, text));
-  return h(
-    'div',
-    {class: 'sum'},
-    value('Линий проверено', lines.length),
-    value('Не проходят', failed, failed > 0),
-    value('Без селективности с питающим автоматом', alone, alone > 0),
-  );
-}
-
 function report(id, ...buttons) {
   const t = state.result.tables.find(x => x.id === id);
   const right = t.columns.map((_, i) => t.rows.some(r => typeof r[i] === 'number'));
@@ -1005,39 +675,6 @@ function extras() {
   );
 }
 
-function release() {
-  const bad = errors().length;
-  const pick = (kind, title, text) =>
-    h(
-      'label',
-      {class: 'pick'},
-      h('input', {type: 'checkbox', checked: true, data: {document: kind, key: `doc-${kind}`}}),
-      h('span', {}, h('b', {}, title), ` ${text}`),
-    );
-  return [
-    heading(
-      'Выпуск комплекта',
-      bad ? `Ошибок проверки: ${bad}. Можно записать только черновик.` : 'Ошибок нет. Проверяет и подписывает ответственный специалист.',
-    ),
-    h(
-      'div',
-      {class: 'card'},
-      pick('dxf', 'Схемы, DXF.', `Листов: ${state.result.sheets.length}. Ведомость листов, структурная схема, ВРУ и все щиты.`),
-      pick('pdf', 'Схемы, PDF.', 'Те же листы одним файлом, с оглавлением.'),
-      pick('xlsx', 'Таблицы, XLSX.', 'Нагрузки, токи КЗ, кабельный журнал, спецификация.'),
-      pick('curves', 'Карты селективности, PDF.', 'Характеристики автоматов от ввода до групповой линии.'),
-      pick('docx', 'Расчёт, DOCX.', 'Формулы, подстановки, источники, допущения и замены.'),
-      h(
-        'div',
-        {class: 'da'},
-        bad > 0 && h('button', {class: 'btn', data: {goto: '', open: 'checks'}}, 'К проверкам'),
-        h('button', {class: 'btn pri', data: {release: bad ? 'draft' : 'final'}}, bad ? 'Записать черновик…' : 'Выпустить…'),
-      ),
-    ),
-  ];
-}
-
-export const WITH_SHEET = new Set(['tree', 'board', 'bonds']);
 const NEEDS_RESULT = new Set(['loads', 'faults', 'selectivity', 'checks', 'journal', 'spec', 'release']);
 const PAGES = {
   tree,
@@ -1048,7 +685,7 @@ const PAGES = {
   release,
   bonds,
   compare: comparison,
-  faults: () => [faultsSummary(), report('faults')],
+  faults,
   selectivity: () => report('selectivity'),
   journal: () => report('journal', h('button', {class: 'btn sm', data: {act: 'planLengths'}}, 'Длины линий с плана…')),
   spec: () => report('spec'),

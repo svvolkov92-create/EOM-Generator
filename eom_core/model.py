@@ -20,6 +20,7 @@ MAX_LINES = 200
 MAX_SEGMENTS = 8
 MAX_FLOORS = 60
 MAX_FLATS = 12
+TYPICAL = "типовое значение"  # пометка в Line.origin: мощность взята из заготовки, а не из задания
 
 
 def _plain_text(value: str) -> str:
@@ -394,6 +395,7 @@ class Extra(Strict):
 
 
 Coordinate = Annotated[float, Field(ge=-1200, le=1200)]
+SheetId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,60}$")]
 
 
 class Mark(Strict):
@@ -404,7 +406,7 @@ class Mark(Strict):
     """
 
     id: Id
-    sheet: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,60}$")]
+    sheet: SheetId
     line_id: Id | None = None
     kind: Literal["symbol", "text", "line", "box"]
     x: Coordinate
@@ -437,8 +439,26 @@ class Bond(Strict):
     length_m: float = Field(0, ge=0, le=5000)
 
 
+class Accepted(Strict):
+    """Замечание, которое инженер принял. Изменилось содержание замечания — решение принимается заново."""
+
+    code: Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]
+    title: Name
+    board: Id | None = None
+    line: Id | None = None
+    detail: Annotated[str, Field(max_length=2000), AfterValidator(_plain_text)] = ""
+    reason: Name
+
+
+class Released(Strict):
+    """Последний выпуск: отпечатки листов, чтобы показать, какие из них с тех пор изменились."""
+
+    at: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    sheets: dict[SheetId, Annotated[str, Field(pattern=r"^[0-9a-f]{12}$")]] = Field(max_length=5000)
+
+
 class Project(Strict):
-    schema_version: Literal[4] = 4
+    schema_version: Literal[5] = 5
     info: Info = Field(default_factory=Info)
     source: Annotated[Transformer | KnownFault, Field(discriminator="kind")]
     settings: Settings = Field(default_factory=Settings)
@@ -448,6 +468,8 @@ class Project(Strict):
     marks: list[Mark] = Field(default_factory=list, max_length=2000, description="Элементы, вставленные на листы вручную")
     bonds: list[Bond] = Field(default_factory=list, max_length=40, description="Система уравнивания потенциалов")
     supply_pe_mm2: Section | None = Field(None, description="Сечение PE (PEN) вводного кабеля")
+    accepted: list[Accepted] = Field(default_factory=list, max_length=2000, description="Замечания, принятые инженером с причиной")
+    released: Released | None = Field(None, description="Последний выпуск комплекта")
 
     @model_validator(mode="after")
     def _check(self) -> Project:

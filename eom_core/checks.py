@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from . import catalog
 from .calc import LineResult, Result, shared_lines
 from .floors import flat_number
 from .guard import Verdict
-from .model import Kind, KnownFault, Mode, Phase
+from .model import TYPICAL, Kind, KnownFault, Mode, Phase, Project
 from .protocol import num
 from .tables import table, unverified
 
@@ -47,6 +47,8 @@ class Issue:
     norm: str = ""
     board_id: str = ""
     line_id: str = ""
+    accepted: str = ""  # причина, с которой инженер принял замечание
+    before: str = ""  # причина была, но замечание с тех пор изменилось
 
 
 def check(result: Result) -> list[Issue]:
@@ -54,6 +56,21 @@ def check(result: Result) -> list[Issue]:
     for line in result.lines.values():
         issues.extend(_line(result, line))
     return sorted(issues, key=lambda i: i.level is not Level.ERROR)
+
+
+def accept(project: Project, issues: list[Issue]) -> list[Issue]:
+    """Отметить принятые замечания и поставить их в конец. Ошибку принять нельзя."""
+    known: dict[tuple[str, str, str, str], dict[str, str]] = {}
+    for a in project.accepted:
+        known.setdefault((a.code, a.title, a.board or "", a.line or ""), {})[a.detail] = a.reason
+    found = []
+    for issue in issues:
+        own = known.get((issue.code, issue.title, issue.board_id, issue.line_id))
+        if own and issue.level is Level.WARNING:
+            reason = own.get(issue.detail)
+            issue = replace(issue, accepted=reason) if reason else replace(issue, before=next(reversed(own.values())))
+        found.append(issue)
+    return sorted(found, key=lambda i: bool(i.accepted))
 
 
 def _project(result: Result) -> Iterator[Issue]:
@@ -102,6 +119,9 @@ def _boards(result: Result) -> Iterator[Issue]:
     names: set[str] = set()
     for item in result.boards.values():
         board = item.board
+        if typical := sum(1 for x in board.lines if x.origin == TYPICAL):
+            text = f"{board.name}: линий — {typical}. Мощности и длины взяты из заготовки, проверьте их по заданиям."
+            yield Issue(Level.WARNING, "typical", "Типовые значения вместо задания", text, "", board.id)
         if board.name in names:
             yield Issue(Level.WARNING, "names", "Повторяется обозначение щита", f"{board.name}: в журнале линии двух щитов не различить.", "", board.id)
         names.add(board.name)

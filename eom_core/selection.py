@@ -109,6 +109,11 @@ class Condition:
         return self.value <= self.limit + tolerance if self.at_most else self.value >= self.limit - tolerance
 
     @property
+    def exact(self) -> bool:
+        """Наименьшее сечение и огнестойкость либо выполнены, либо нет: запас у них не считается."""
+        return self.key in ("section", "fire")
+
+    @property
     def margin_percent(self) -> float:
         if not self.limit or math.isinf(self.value):
             return 100.0
@@ -167,6 +172,11 @@ class Choice:
     @property
     def failed(self) -> list[Condition]:
         return [c for c in self.conditions if not c.ok]
+
+    @property
+    def tight(self) -> Condition:
+        """Условие с наименьшим запасом; невыполненное — первым."""
+        return min((c for c in self.conditions if not (c.exact and c.ok)), key=lambda c: (c.ok, c.margin_percent))
 
 
 @dataclass(frozen=True, slots=True)

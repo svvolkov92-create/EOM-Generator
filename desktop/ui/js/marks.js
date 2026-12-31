@@ -1,5 +1,5 @@
 // Элементы, которые инженер вставляет на лист сам: палитра, установка щелчком, перенос мышью и клавишами.
-import {$, h, svgNode, toast} from './dom.js';
+import {$, h, svgNode, swallowClick, toast} from './dom.js';
 import {closeFloat, openFloat} from './menu.js';
 import {change, select, state} from './state.js';
 
@@ -125,13 +125,6 @@ function put(from, to) {
 // --- мышь -----------------------------------------------------------------------------------------------------------
 
 let grab = null;
-
-/** Щелчок после установки или переноса не должен выделить линию под курсором. */
-function swallowClick() {
-  const quiet = event => event.stopPropagation();
-  $('#view').addEventListener('click', quiet, {capture: true, once: true});
-  setTimeout(() => $('#view').removeEventListener('click', quiet, {capture: true}));
-}
 
 $('#view').addEventListener(
   'pointerdown',

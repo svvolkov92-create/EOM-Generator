@@ -1,6 +1,7 @@
 // Действия над проектом: кнопки, перетаскивание, файлы.
 import {ask, h, toast} from './dom.js';
 import {call, canReveal, pickFile, pickFolder, pickTarget, reveal} from './host.js';
+import {questions} from './start.js';
 import {
   below,
   boardOf,
@@ -12,11 +13,13 @@ import {
   newId,
   ownerOf,
   recovery,
+  released,
   root,
   saved,
   select,
   state,
 } from './state.js';
+import {parse} from './words.js';
 
 const DEFAULTS = {
   section: 1,
@@ -93,12 +96,15 @@ export function addLine(boardId = state.board) {
   select({page: 'board', board: boardId, line: line.id});
 }
 
-/** Несколько пустых линий и их заполнение — одна правка, чтобы отменялась целиком. */
-export function addLines(board, count, fill) {
+/** Несколько новых линий и их заполнение — одна правка, чтобы отменялась целиком. */
+export function addLines(board, count, fill, typing = false) {
+  const lines = Array.from({length: count}, () => freshLine(board));
+  // Название новой линии ещё набирают: дальнейшие буквы — тот же шаг отмены.
+  const key = typing ? `${lines[0].id}/name` : '';
   change(() => {
-    for (let i = 0; i < count; i += 1) board.lines.push(freshLine(board));
-    fill();
-  });
+    board.lines.push(...lines);
+    fill(lines);
+  }, key);
 }
 
 function freshLine(board) {
@@ -152,6 +158,50 @@ export function removeBoard(id) {
   toast(`${name} удалён${gone.size > 1 ? ` вместе с вложенными: ${gone.size - 1}` : ''}. Вернуть — «Отменить».`);
 }
 
+/** Правка сразу всех отмеченных линий — один шаг отмены. */
+export function applyMany() {
+  const {phase, length, way, level} = state.many;
+  const metres = length.trim() ? parse(length) : null;
+  if (metres === undefined || metres < 0 || metres > 5000) return toast('Длина — число от 0 до 5000 м.');
+  if (![phase, length.trim(), way, level.trim()].some(Boolean)) return toast('Задайте, что изменить: фазу, длину, прокладку или этаж.');
+  const lines = boardOf(state.board).lines.filter(l => state.marked.has(l.id));
+  const parts = lines.filter(l => l.route.length > 1).length;
+  change(() => {
+    lines.forEach((line, i) => {
+      if (phase) line.phase = phase === 'turn' ? 'ABC'[i % 3] : phase;
+      if (level.trim()) line.level = level.trim();
+      if (line.route.length > 1) return;
+      if (metres !== null) line.route[0].length_m = metres;
+      if (way) line.route[0].way = way;
+    });
+  });
+  const kept = parts && (metres !== null || way) ? ` У линий с участками (${parts}) длина и прокладка прежние.` : '';
+  return toast(`Изменено линий: ${lines.length}.${kept} Отменить — Ctrl+Z.`);
+}
+
+export async function removeMany() {
+  const lines = boardOf(state.board).lines.filter(l => state.marked.has(l.id));
+  const boards = lines.filter(l => l.board_id).flatMap(l => below(boardOf(l.board_id)));
+  if (boards.length) {
+    const {choice} = await ask(
+      `Удалить линий: ${lines.length}?`,
+      h('p', {}, `Вместе с ними удалятся щиты: ${boards.map(b => b.name).join(', ')}.`),
+      [
+        ['', 'Отмена'],
+        ['ok', 'Удалить', true],
+      ],
+    );
+    if (!choice) return;
+  }
+  const gone = new Set(boards.map(b => b.id));
+  change(project => {
+    const board = boardOf(state.board);
+    board.lines = board.lines.filter(l => !state.marked.has(l.id));
+    project.boards = project.boards.filter(b => !gone.has(b.id));
+  });
+  toast(`Удалено линий: ${lines.length}. Отменить — Ctrl+Z.`);
+}
+
 export function removeLine(id) {
   change(() => {
     const {lines} = ownerOf(id);
@@ -164,7 +214,7 @@ export function removeLine(id) {
 }
 
 /** Линия вместе со щитом, который она питает, и всем, что под ним. */
-const branch = line => structuredClone({line, boards: line.board_id ? below(boardOf(line.board_id)) : []});
+export const branch = line => structuredClone({line, boards: line.board_id ? below(boardOf(line.board_id)) : []});
 
 export function copy(id) {
   state.clipboard = branch(lineOf(id));
@@ -174,6 +224,27 @@ export function copy(id) {
 
 export function paste(targetId) {
   if (state.clipboard) insert(structuredClone(state.clipboard), targetId);
+}
+
+/** Заготовка могла быть сохранена прежней версией программы: сначала её проверяет и дополняет модуль расчёта. */
+export async function insertTemplate(template, targetId) {
+  const {line, boards} = structuredClone(template);
+  if (!line) {
+    const [panel] = boards;
+    panel.id = newId('b');
+    panel.name = freeName(panel.name, new Set(state.project.boards.map(b => b.name)));
+    panel.lines.forEach(l => (l.id = newId('l')));
+    const next = await call('restore', {project: {...state.project, boards: [...state.project.boards, panel]}});
+    change(project => project.boards.push(next.boards.at(-1)));
+    return enter(panel.id);
+  }
+  const target = boardOf(targetId);
+  if (!mayHold(target, line)) return undefined;
+  const panels = state.project.boards.filter(b => b.role === 'flat');
+  for (const l of boards.flatMap(b => b.lines)) if (l.panel_id && !panels.some(p => p.id === l.panel_id)) l.panel_id = null;
+  const trial = {...state.project, boards: [{...root(), lines: [line]}, ...boards, ...panels], marks: []};
+  const [checked, ...inner] = (await call('restore', {project: trial})).boards;
+  return insert({line: checked.lines[0], boards: inner.slice(0, boards.length)}, targetId);
 }
 
 export function repeat(id) {
@@ -198,6 +269,8 @@ function insert({line, boards}, targetId, at = Infinity) {
     for (const l of [line, ...boards.flatMap(b => b.lines)]) if (l.name === `Питание щита ${old}`) l.name = `Питание щита ${board.name}`;
   }
   [line, ...boards.flatMap(b => b.lines)].forEach(renew);
+  const single = state.result?.boards[targetId]?.phase;
+  if (single && single !== 'ABC') line.phase = single;
   if (target !== root()) line.section = 1;
   change(project => {
     project.boards.push(...boards);
@@ -231,6 +304,16 @@ function mayHold(board, line) {
 
 export function setChoice(id, patch, reason) {
   change(() => Object.assign(lineOf(id), patch, {override_reason: reason}));
+}
+
+/** Вместе со щитом переименовывается и его питающая линия, если её название не меняли. */
+export function renameBoard(id, name) {
+  change(project => {
+    const board = boardOf(id);
+    const feeder = project.boards.flatMap(b => b.lines).find(l => l.board_id === id);
+    if (feeder?.name === `Питание щита ${board.name}`) feeder.name = `Питание щита ${name}`;
+    board.name = name;
+  }, `name-${id}`);
 }
 
 export function resetChoice(id, kind) {
@@ -302,20 +385,24 @@ export async function mayDiscard() {
 
 export async function createNew() {
   if (!(await mayDiscard())) return;
-  const {choice} = await ask('Новый проект', h('p', {}, 'Начать с примера жилого дома или с пустого ВРУ?'), [
+  const text = 'По вопросам — программа спросит этажи, квартиры и что есть в здании и соберёт щиты сама. Пустой — только ВРУ.';
+  const {choice} = await ask('Новый объект', h('p', {}, text), [
     ['', 'Отмена'],
+    ['example', 'Пример'],
     ['empty', 'Пустой'],
-    ['example', 'Пример', true],
+    ['questions', 'По вопросам', true],
   ]);
   if (!choice) return;
-  const project = await attempt(() => call('example'));
-  if (!project) return;
-  if (choice === 'empty') {
-    project.boards = [emptyBoard('vru', 'ВРУ')];
-    Object.assign(project, {extras: [], marks: [], bonds: []});
-    Object.assign(project.info, {name: 'Новый объект', code: '', allowed_kw: null});
+  const example = await attempt(() => call('example'));
+  if (!example) return;
+  if (choice !== 'example') {
+    example.boards = [emptyBoard('vru', 'ВРУ')];
+    Object.assign(example, {extras: [], marks: [], ...(choice === 'empty' && {bonds: []})});
+    Object.assign(example.info, {name: 'Новый объект', code: '', allowed_kw: null, levels: []});
   }
-  await load(await withOffice(project), null);
+  const project = await withOffice(example);
+  if (choice === 'questions') await questions(project);
+  else await load(project, null);
 }
 
 // --- настройки отдела ----------------------------------------------------------------------------------------------
@@ -366,13 +453,52 @@ async function withOffice(project) {
   }
 }
 
-export async function openFile() {
+export async function openFile(known = null) {
   if (!(await mayDiscard())) return;
-  const path = await pickFile();
+  const path = known ?? (await pickFile());
   if (!path) return;
   const project = await attempt(() => call('open', {path}));
-  if (project) await load(project, path);
+  if (!project) {
+    if (known) forgetRecent(path);
+    return;
+  }
+  await load(project, path);
+  remember(path, project.info.name);
 }
+
+/** Прежняя версия открывается вместо нынешней, но файл не меняется, пока её не сохранят. */
+export async function openCopy(name, title) {
+  const {path} = state;
+  if (!(await mayDiscard())) return;
+  const project = await attempt(() => call('open_copy', {path, name}));
+  if (!project) return;
+  await load(project, path, true);
+  toast(`Открыта версия от ${title}. Файл прежний, пока вы не нажмёте «Сохранить».`);
+}
+
+const RECENT = 'eom-recent';
+const RECENT_COUNT = 8;
+
+/** Недавние объекты: [{path, name}], свежие — первыми. */
+export function recent() {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT));
+    return Array.isArray(list) ? list.filter(x => typeof x?.path === 'string' && typeof x.name === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function keepRecent(list) {
+  try {
+    localStorage.setItem(RECENT, JSON.stringify(list.slice(0, RECENT_COUNT)));
+  } catch {
+    // Хранилище недоступно: списка недавних не будет.
+  }
+}
+
+const remember = (path, name) => keepRecent([{path, name}, ...recent().filter(x => x.path !== path)]);
+const forgetRecent = path => keepRecent(recent().filter(x => x.path !== path));
 
 export async function save(as = false) {
   const path = (!as && state.path) || (await pickTarget(state.project.info.code || state.project.info.name));
@@ -380,15 +506,17 @@ export async function save(as = false) {
   const done = await attempt(() => call('save', {project: state.project, path}));
   if (!done) return false;
   saved(done.path);
+  remember(done.path, state.project.info.name);
   toast('Проект сохранён');
   return true;
 }
 
-export async function release(kinds, draft) {
+export async function release(kinds, draft, sheets = null) {
   const folder = await pickFolder();
   if (!folder) return;
-  const done = await attempt(() => call('export', {project: state.project, folder, kinds, draft}));
+  const done = await attempt(() => call('export', {project: state.project, folder, kinds, draft, sheets}));
   if (!done) return;
+  if (!done.draft && Object.keys(done.prints).length) released(done.at, done.prints);
   const {choice} = await ask(
     done.draft ? 'Черновик записан' : 'Комплект записан',
     done.files.map(f => h('div', {}, f)),

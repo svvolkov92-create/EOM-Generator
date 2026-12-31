@@ -1,4 +1,4 @@
-const globals = ['window', 'document', 'localStorage', 'fetch', 'setTimeout', 'clearTimeout', 'crypto', 'structuredClone', 'FormData', 'DOMParser', 'ResizeObserver'];
+const globals = ['window', 'document', 'localStorage', 'fetch', 'setTimeout', 'clearTimeout', 'crypto', 'structuredClone', 'FormData', 'DOMParser', 'ResizeObserver', 'IntersectionObserver'];
 
 module.exports = [
   {

@@ -31,6 +31,9 @@ assert call("catalog")["symbols"]
 assert call("curves", line_id=project["boards"][0]["lines"][0]["id"])["svg"].startswith("<svg")
 assert call("offers", project=project, line_id=project["boards"][0]["lines"][0]["id"])["cables"]
 assert call("floors", project=project, form={"parent_id": project["boards"][0]["id"], "replace_flats": True})["names"]
+assert len(call("templates")) >= 8
+made = call("starter", project=project, form={"floors": 12, "lifts": 2, "shop": True})["project"]
+assert not [i for i in call("calculate", project=made, keep=False)["issues"] if i["level"] == "error"]
 with tempfile.TemporaryDirectory() as folder:
     path = str(Path(folder) / "Проверка.eom")
     call("save", project=project, path=path)
@@ -42,6 +45,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert call("import_loads", project=project, path=template, source="ОВ")["rows"] == []
     assert call("catalog_load", project=project, path=call("catalog_template", folder=folder)["path"])["rows"] == []
     assert call("compare", project=project, path=path)["rows"] == []
+    assert call("copies", path=path) == []
+    part = call("export", project=project, folder=folder, kinds=["pdf"], sheets=["tree"])["files"]
+    assert part[0].endswith("Схемы, лист 2.pdf")
     layers = call("plan_template", project=project, folder=folder)["path"]
     assert "нет линий на слоях" in ask("plan_read", project=project, path=layers)["error"]  # чертёж прочитан, трасс в нём ещё нет
 process.stdin.close()

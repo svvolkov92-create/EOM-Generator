@@ -61,7 +61,8 @@ def _assumptions(doc, result: Result, issues: Sequence[Issue]) -> None:  # type:
         where = ", ".join(x for x in (board, line) if x)
         level = "Ошибка" if issue.level is Level.ERROR else "Предупреждение"
         text = f"{level}. {issue.title}{f' ({where})' if where else ''}. {issue.detail}"
-        doc.add_paragraph(text + (f" {issue.norm}." if issue.norm else ""), style="List Bullet")
+        text += f" {issue.norm}." if issue.norm else ""
+        doc.add_paragraph(text + (f" Принято: {issue.accepted}." if issue.accepted else ""), style="List Bullet")
     manual = [x for x in result.lines.values() if x.choice.manual]
     doc.add_heading("Замены инженера", 1)
     if not manual:

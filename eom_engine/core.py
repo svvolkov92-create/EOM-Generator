@@ -16,11 +16,11 @@ from eom_core import __version__, bonding, guard
 from eom_core import catalog as series
 from eom_core.balance import balance_phases
 from eom_core.calc import BoardResult, LineResult, Result, calculate
-from eom_core.checks import Issue, Level, check
+from eom_core.checks import Issue, Level, accept, check
 from eom_core.floors import FloorForm, generate
 from eom_core.loads import Demand
 from eom_core.migrate import migrate
-from eom_core.model import SECTIONS, Project
+from eom_core.model import SECTIONS, TYPICAL, Project
 from eom_core.protocol import Step
 from eom_core.selection import Condition, Device, Offer, offers
 from eom_core.tables import table
@@ -28,7 +28,7 @@ from eom_docs import album, curves, dxf, marks, pdf, report, svg, tables, xlsx
 from eom_docs.sheet import Insert, Sheet, extent
 from eom_docs.symbols import placed
 
-from . import compare, files, intake, plan, shelf
+from . import compare, copies, files, intake, limits, plan, shelf, starter
 
 DOCUMENTS = {
     "dxf": "Схемы.dxf",
@@ -37,6 +37,7 @@ DOCUMENTS = {
     "docx": "Расчёт.docx",
     "curves": "Карты селективности.pdf",
 }
+MAX_RANGES = 6
 
 
 class Refusal(Exception):
@@ -67,6 +68,10 @@ class Engine:
             "compare_export": self.compare_export,
             "plan_template": self.plan_template,
             "plan_read": self.plan_read,
+            "templates": self.templates,
+            "starter": self.starter,
+            "copies": self.copies,
+            "open_copy": self.open_copy,
         }
         self._sheets: dict[str, Sheet] = {}
         self._result: Result | None = None
@@ -98,14 +103,17 @@ class Engine:
         text = resources(__package__).joinpath("example.json").read_text(encoding="utf-8")
         return _dump(Project.model_validate_json(text))
 
-    def calculate(self, project: dict[str, Any]) -> dict[str, Any]:
+    def calculate(self, project: dict[str, Any], keep: bool = True) -> dict[str, Any]:
+        """keep=False — примерка: на экране остаются листы прежнего расчёта."""
         model = _model(project)
         result = calculate(model)
         sheets = album.drawn(result)
-        issues = [*check(result), *marks.issues(model, sheets)]
+        issues = _issues(result, sheets)
         stray = marks.stray(model, sheets)
+        prints = album.prints(sheets)
         sheets = album.framed(result, sheets, date.today(), draft=any(i.level is Level.ERROR for i in issues))
-        self._sheets, self._result = {s.id: s for s in sheets}, result
+        if keep:
+            self._sheets, self._result = {s.id: s for s in sheets}, result
         return {
             "boards": {key: _board(x) for key, x in result.boards.items()},
             "lines": {key: _line(x) | _guard(result, x) for key, x in result.lines.items()},
@@ -115,7 +123,7 @@ class Engine:
             ],
             "order": [b.id for b in result.tree.ordered],
             "issues": [_issue(i) for i in issues],
-            "sheets": [{"id": s.id, "title": s.title, "format": s.format} for s in sheets],
+            "sheets": [{"id": s.id, "title": s.title, "format": s.format, "print": prints[s.id]} for s in sheets],
             "tables": [_table(t) for t in tables.build(result)],
             "bonds": _bonds(result),
             "stray": [m.id for group in stray for m in group],
@@ -130,6 +138,9 @@ class Engine:
             "ways": [{"id": key, "title": way["title"], "pipe": way["pipe"]} for key, way in ways.items()],
             "symbols": [{"id": key, "title": title, "svg": _picture(key, title)} for key, title in table("symbols")["titles"].items()],
             "usual_bonds": table("bonding")["usual"],
+            "limits": limits.of_project(),
+            "typical": TYPICAL,
+            "skew": {k: v for k, v in table("loads_sp256")["skew"].items() if k in ("board", "feeder")},
         }
 
     def restore(self, project: dict[str, Any]) -> dict[str, Any]:
@@ -189,21 +200,54 @@ class Engine:
         return _dump(files.load_project(path))
 
     def save(self, project: dict[str, Any], path: str) -> dict[str, Any]:
-        return {"path": str(files.save_project(_model(project), path))}
+        model = _model(project)
+        copies.keep(path)
+        return {"path": str(files.save_project(model, path))}
 
-    def export(self, project: dict[str, Any], folder: str, kinds: list[str], draft: bool = False) -> dict[str, Any]:
+    def copies(self, path: str) -> list[dict[str, str]]:
+        """Прежние версии файла, которые программа отложила при сохранении."""
+        return copies.found(path)
+
+    def open_copy(self, path: str, name: str) -> dict[str, Any]:
+        return _dump(copies.load(path, name))
+
+    def templates(self) -> list[dict[str, Any]]:
+        return starter.templates()
+
+    def starter(self, project: dict[str, Any], form: dict[str, Any]) -> dict[str, Any]:
+        """Новый объект по вопросам. Из project берутся настройки отдела и питающая сеть."""
+        made = starter.build(_model(project), starter.StarterForm.model_validate(form))
+        return {"project": _dump(made)} | starter.summary(made)
+
+    def export(self, project: dict[str, Any], folder: str, kinds: list[str], draft: bool = False, sheets: list[str] | None = None) -> dict[str, Any]:
+        """sheets — какие листы записать в DXF и PDF; без него — все. Номера листов остаются от полного комплекта."""
         model = _model(project)
         target = files.folder(folder)
         if not kinds or set(kinds) - DOCUMENTS.keys():
             raise Refusal("Не выбраны документы.")
         result = calculate(model)
-        issues = [*check(result), *marks.issues(model, album.drawn(result))]
+        drawn = album.drawn(result)
+        wanted = {s.id for s in drawn} if sheets is None else set(sheets)
+        if wanted - {s.id for s in drawn} or (not wanted and {"dxf", "pdf"} & set(kinds)):
+            raise Refusal("Листы изменились. Обновите список и отметьте их ещё раз." if wanted else "Не отмечен ни один лист.")
+        issues = _issues(result, drawn)
         errors = sum(1 for i in issues if i.level is Level.ERROR)
         if errors and not draft:
             raise Refusal(f"Выпуск закрыт: ошибок проверки — {errors}. Исправьте их или выпустите черновик.")
         name = files.safe_name(model.info.code or model.info.name) + (" ЧЕРНОВИК" if errors else "")
-        written = [str(self._write(kind, result, issues, target / f"{name} {DOCUMENTS[kind]}", bool(errors))) for kind in DOCUMENTS if kind in kinds]
-        return {"files": written, "draft": bool(errors)}
+        numbers = [i for i, s in enumerate(drawn, 1) if s.id in wanted]
+        written = []
+        for kind in (k for k in DOCUMENTS if k in kinds):
+            title = DOCUMENTS[kind]
+            if kind in ("dxf", "pdf") and len(numbers) < len(drawn):
+                title = title.replace("Схемы", f"Схемы, {_ranges(numbers)}")  # неполный набор не заменяет полный
+            written.append(str(self._write(kind, result, issues, target / f"{name} {title}", bool(errors), wanted)))
+        return {
+            "files": written,
+            "draft": bool(errors),
+            "at": date.today().isoformat(),
+            "prints": {key: x for key, x in album.prints(drawn).items() if key in wanted} if {"dxf", "pdf"} & set(kinds) else {},
+        }
 
     def import_template(self, project: dict[str, Any], folder: str) -> dict[str, Any]:
         model = _model(project)
@@ -248,12 +292,16 @@ class Engine:
             raise Refusal("Добавка к длине — от 0 до 100 м.")
         return plan.read(_model(project), path, unit, extra_m)
 
-    def _write(self, kind: str, result: Result, issues: list[Issue], path: Path, draft: bool) -> Path:
+    def _write(self, kind: str, result: Result, issues: list[Issue], path: Path, draft: bool, wanted: set[str]) -> Path:
         today = date.today()
         info = result.project.info
+
+        def schemes() -> list[Sheet]:
+            return [s for s in album.build(result, today, draft=draft) if s.id in wanted]
+
         writers: dict[str, Callable[[Path], None]] = {
-            "dxf": lambda p: dxf.write(album.build(result, today, draft=draft), p),
-            "pdf": lambda p: _pdf(result, album.build(result, today, draft=draft), "Схемы", p),
+            "dxf": lambda p: dxf.write(schemes(), p),
+            "pdf": lambda p: _pdf(result, schemes(), "Схемы", p),
             "curves": lambda p: _pdf(result, album.framed(result, curves.all_sheets(result), today, draft=draft), "Карты селективности", p),
             "xlsx": lambda p: xlsx.write(tables.build(result), p, ("ЧЕРНОВИК. " if draft else "") + (info.code or info.name)),
             "docx": lambda p: report.write(result, issues, p, today),
@@ -262,6 +310,24 @@ class Engine:
 
 
 # --- представление для экрана ---------------------------------------------------------------------------------------
+
+
+def _issues(result: Result, sheets: list[Sheet]) -> list[Issue]:
+    return accept(result.project, [*check(result), *marks.issues(result.project, sheets)])
+
+
+def _ranges(numbers: list[int]) -> str:
+    """Номера листов для имени файла: «лист 3», «листы 1, 4-7»; длинный перечень сокращается до количества."""
+    groups: list[list[int]] = []
+    for n in numbers:
+        if groups and groups[-1][-1] == n - 1:
+            groups[-1].append(n)
+        else:
+            groups.append([n])
+    if len(groups) > MAX_RANGES:
+        return f"листов {len(numbers)}"
+    text = ", ".join(str(g[0]) if len(g) == 1 else f"{g[0]}-{g[-1]}" for g in groups)
+    return f"{'лист' if len(numbers) == 1 else 'листы'} {text}"
 
 
 def _failure(number: object, kind: str, error: str) -> dict[str, Any]:
@@ -376,18 +442,25 @@ def _line(item: LineResult) -> dict[str, Any]:
         "manual": c.manual,
         "options": c.options,
         "conditions": [_condition(x) for x in c.conditions],
+        "tight": {"title": c.tight.title, "margin": _margin(c.tight)},
     }
+
+
+def _margin(x: Condition) -> float:
+    return round(x.margin_percent, 6) + 0.0  # без «−0» из-за округления
 
 
 def _condition(x: Condition) -> dict[str, Any]:
     return {
+        "key": x.key,
+        "exact": x.exact,
         "title": x.title,
         "value": x.value,
         "limit": x.limit,
         "unit": x.unit,
         "at_most": x.at_most,
         "ok": x.ok,
-        "margin": x.margin_percent,
+        "margin": _margin(x),
         "source": x.source,
     }
 
@@ -413,4 +486,6 @@ def _issue(issue: Issue) -> dict[str, Any]:
         "norm": issue.norm,
         "board": issue.board_id,
         "line": issue.line_id,
+        "accepted": issue.accepted,
+        "before": issue.before,
     }

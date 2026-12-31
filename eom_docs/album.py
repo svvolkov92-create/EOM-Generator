@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 
 from eom_core.calc import Result
@@ -23,6 +24,11 @@ def drawn(result: Result) -> list[Sheet]:
     sheets = [*index_sheet.draw(result, sheets), *sheets]
     marks.apply(result.project, sheets)
     return sheets
+
+
+def prints(sheets: list[Sheet]) -> dict[str, str]:
+    """Отпечаток содержания каждого листа без рамки: по нему видно, какие листы изменились."""
+    return {s.id: hashlib.sha256(repr((s.title, s.format, s.items)).encode()).hexdigest()[:12] for s in sheets}
 
 
 def framed(result: Result, sheets: list[Sheet], today: date, *, draft: bool) -> list[Sheet]:
