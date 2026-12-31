@@ -6,6 +6,7 @@ import {closeFloat, openFloat, place} from './menu.js';
 import {boardOf, change, lengthOf, lineOf, ownerOf, state, wayTitle} from './state.js';
 import {num, parse, PHASES, STOVES, typed} from './words.js';
 
+const reasons = offer => offer.problems.map(x => x.charAt(0).toLowerCase() + x.slice(1)).join('; ');
 const CHOSEN = 'выбрано инженером из подходящих';
 const row = (title, control) => h('label', {class: 'er'}, h('span', {}, title), control);
 const input = (name, title, value, props = {}) =>
@@ -228,7 +229,7 @@ async function offers(line, anchor, kind) {
       {class: `offer ${offer.current ? 'on' : ''}`, type: 'button'},
       h('b', {}, offer.title),
       h('span', {}, offer.current ? 'сейчас' : offer.note && `кабель ${offer.note}`),
-      offer.problems.length > 0 && h('small', {}, `Не выполнено: ${offer.problems.join('; ').toLowerCase()}`),
+      offer.problems.length > 0 && h('small', {}, `Не выполнено: ${reasons(offer)}`),
     );
     node.addEventListener('click', () => (offer.problems.length ? explain(offer) : pick(offer, CHOSEN)));
     return node;
@@ -257,7 +258,7 @@ async function offers(line, anchor, kind) {
   openFloat(anchor, 'edit', body);
 
   function explain(offer) {
-    const warning = h('p', {class: 'note bad'}, `Не выполнено: ${offer.problems.join('; ').toLowerCase()}. Проверка покажет ошибку.`);
+    const warning = h('p', {class: 'note bad'}, `Не выполнено: ${reasons(offer)}. Проверка покажет ошибку.`);
     show(anchor, offer.title, [warning, text('reason', 'Причина замены', '')], ({reason}) => {
       if (!reason.trim()) return 'Укажите причину: она попадёт в отчёт.';
       return setChoice(

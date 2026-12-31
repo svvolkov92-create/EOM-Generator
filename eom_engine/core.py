@@ -21,7 +21,7 @@ from eom_core.loads import Demand
 from eom_core.migrate import migrate
 from eom_core.model import SECTIONS, Project
 from eom_core.protocol import Step
-from eom_core.selection import Offer, offers
+from eom_core.selection import Device, Offer, offers
 from eom_core.tables import table
 from eom_docs import album, dxf, pdf, report, svg, tables, xlsx
 from eom_docs.sheet import Sheet
@@ -120,7 +120,10 @@ class Engine:
             raise Refusal("Такой линии нет.")
         devices, cables = offers(result.duties[line_id], model, result.lines[line_id].choice)
         return {
-            "devices": [{"rated": o.device.rated_a, "title": f"{o.device.series} {o.device.label}", "note": o.cable.size} | _offer(o) for o in devices],
+            "devices": [
+                {"rated": o.device.rated_a, "title": ", ".join((f"{o.device.series} {o.device.label}", *_extras(o.device))), "note": o.cable.size} | _offer(o)
+                for o in devices
+            ],
             "cables": [{"brand": o.cable.brand, "mm2": o.cable.mm2, "title": f"{o.cable.brand} {o.cable.size}", "note": ""} | _offer(o) for o in cables],
         }
 
@@ -259,10 +262,14 @@ def _board(item: BoardResult) -> dict[str, Any]:
     }
 
 
+def _extras(device: Device) -> list[str]:
+    """Что стоит вместе с автоматом: УЗО отдельным аппаратом, ток утечки, УЗДП."""
+    rcd = f"{device.rcd_series} {device.rcd_ma} мА".strip()
+    return [*([rcd] if device.rcd_ma else []), *(["УЗДП"] if device.arc else [])]
+
+
 def _line(item: LineResult) -> dict[str, Any]:
     c, d = item.choice, item.choice.device
-    extras = [f"{d.rcd_ma} мА"] if d.rcd_ma else []
-    extras += ["УЗДП"] if d.arc else []
     return {
         "board": item.board_id,
         "number": item.number,
@@ -273,7 +280,7 @@ def _line(item: LineResult) -> dict[str, Any]:
         "drop": item.drop_total,
         "ik1": c.ik1_end_a,
         "device": f"{d.series} {d.label}",
-        "extras": ", ".join(extras),
+        "extras": ", ".join(_extras(d)),
         "rated": d.rated_a,
         "cable": f"{c.cable.brand} {c.cable.size}",
         "brand": c.cable.brand,

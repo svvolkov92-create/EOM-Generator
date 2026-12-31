@@ -11,7 +11,8 @@ from eom_core.checks import Level, check
 from eom_core.floors import FloorForm, flat_number, generate
 from eom_core.model import Phase, Way
 from eom_core.tree import Tree
-from eom_docs import tables
+from eom_docs import floor_sheet, tables
+from eom_docs.sheet import Circle, Segment
 
 
 def house(**form):
@@ -114,3 +115,28 @@ def test_flat_way_is_kept():
     made = house(flat_way=Way.HOSE, flat_diameter_mm=26)
     board = next(b for b in made.boards if b.floors)
     assert board.lines[0].route[0].title == "металлорукав Ø26"
+
+
+@pytest.mark.parametrize("flats", range(1, 13))
+@pytest.mark.parametrize("first", ["A", "C", "ABC"])
+def test_sheet_never_joins_two_phases(flats, first):
+    """Линия однофазной квартиры касается одной фазы, трёхфазной — всех трёх."""
+    made = house(first_floor=2, last_floor=3, flats_per_board=flats)
+    board = next(b for b in made.boards if b.floors)
+    board.lines[0].phase = Phase(first)
+    result = calculate(made)
+    sheet = floor_sheet.draw(result, result.boards[board.id])[0]
+    wires = {round(floor_sheet._wire_x(name), 2) for name in ("L1", "L2", "L3")}
+    dots: dict[float, set[float]] = {}
+    for item in sheet.items:
+        if isinstance(item, Circle) and round(item.x, 2) in wires:
+            dots.setdefault(round(item.y, 2), set()).add(round(item.x, 2))
+    counts = sorted(len(x) for x in dots.values())
+    assert counts == sorted([1] * (flats - 1) + [3 if first == "ABC" else 1])
+    for y, points in dots.items():
+        spans = [
+            s
+            for s in sheet.items
+            if isinstance(s, Segment) and s.y1 == s.y2 == pytest.approx(y) and min(s.x1, s.x2) <= min(points) and max(s.x1, s.x2) >= max(points)
+        ]
+        assert len(spans) == 1  # одна линия, и она проходит через каждую свою точку

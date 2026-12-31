@@ -14,6 +14,7 @@ CENTER_X, TOP_Y = 132.0, 262.0
 WIRES = ("L1", "L2", "L3", "N", "PE")
 WIRE_STEP = 5.0
 BRANCH_STEP = 25.0
+RIGHT_SHIFT = BRANCH_STEP / 2  # правые ответвления между левыми: на одной высоте линии разных фаз сливались бы в одну
 REACH = 92.0
 TABLE_X, TABLE_TOP = 262.0, 262.0
 MIN_COLUMN, MAX_COLUMN = 9.5, 18.0
@@ -23,11 +24,11 @@ def draw(result: Result, item: BoardResult) -> list[Sheet]:
     board = item.board
     sheet = Sheet(f"{board.id}-0-0", f"Принципиальная схема этажного щита. {board.name}", "А3")
     rows = (len(board.lines) + 1) // 2
-    bottom = TOP_Y - 20 - max(rows, 1) * BRANCH_STEP
+    bottom = TOP_Y - 20 - max(rows, 1) * BRANCH_STEP - (RIGHT_SHIFT if len(board.lines) > 1 else 0)
     _riser(sheet, result, item, bottom)
     for index, line in enumerate(board.lines):
         side = -1 if index < rows else 1
-        _branch(sheet, result.lines[line.id], index, side, TOP_Y - 20 - (index % rows) * BRANCH_STEP)
+        _branch(sheet, result.lines[line.id], index, side, TOP_Y - 20 - (index % rows) * BRANCH_STEP - (RIGHT_SHIFT if side > 0 else 0))
     _names(sheet, result, item, bottom)
     _phase_table(sheet, result, item)
     return [sheet]
@@ -35,6 +36,10 @@ def draw(result: Result, item: BoardResult) -> list[Sheet]:
 
 def _wire_x(name: str) -> float:
     return CENTER_X + (WIRES.index(name) - 2) * WIRE_STEP
+
+
+def _wire(phase: Phase) -> str:
+    return "L1, L2, L3" if phase is Phase.ABC else WIRES["ABC".index(phase.value)]
 
 
 def _riser(sheet: Sheet, result: Result, item: BoardResult, bottom: float) -> None:
@@ -57,7 +62,7 @@ def _riser(sheet: Sheet, result: Result, item: BoardResult, bottom: float) -> No
 
 def _branch(sheet: Sheet, item: LineResult, index: int, side: int, y: float) -> None:
     line, device, cable = item.line, item.choice.device, item.choice.cable
-    phase = "L1, L2, L3" if item.phase is Phase.ABC else f"L{'ABC'.index(item.phase.value) + 1}"
+    phase = _wire(item.phase)
     taps = ("L1", "L2", "L3") if item.phase is Phase.ABC else (phase,)
 
     def at(distance: float) -> float:
@@ -65,7 +70,7 @@ def _branch(sheet: Sheet, item: LineResult, index: int, side: int, y: float) -> 
 
     for name in taps:
         sheet.dot(_wire_x(name), y)
-    inner = _wire_x(taps[0])
+    inner = _wire_x(taps[0] if side > 0 else taps[-1])  # линия проходит через все свои точки
     sheet.line(inner, y, at(22), y, NORMAL)
     sheet.dot(_wire_x("N"), y - 4)
     sheet.line(_wire_x("N"), y - 4, at(22), y - 4)
@@ -104,7 +109,7 @@ def _branch(sheet: Sheet, item: LineResult, index: int, side: int, y: float) -> 
 def _names(sheet: Sheet, result: Result, item: BoardResult, bottom: float) -> None:
     board = item.board
     names = ", ".join(f.name for f in board.floors)
-    y = min(bottom - 18, 60.0)
+    y = min(bottom - 24, 60.0)
     rows = (
         f"Щиты: {names[:92]}{'…' if len(names) > 92 else ''}",
         f"Одинаковых щитов: {len(board.floors)}. Квартир на стояке: {len(board.floors) * len(board.lines)}.",
@@ -133,11 +138,11 @@ def _phase_table(sheet: Sheet, result: Result, item: BoardResult) -> None:
         sheet.line(x, last, x, y)
     sheet.text("Этаж, щит", TABLE_X + 2, y - height / 2 - size / 2, size)
     for i in range(count):
-        sheet.text(f"ЩК-{i + 1}", TABLE_X + 30 + width * (i + 0.5), y - height / 2 - size / 2, size, "middle")
+        sheet.text(f"ЩК-{i + 1}", TABLE_X + 30 + width * (i + 0.5), y - height / 2 - size / 2, min(size, width / 5), "middle")
     for row, (index, floor) in enumerate(floors, 1):
         base = y - (row + 0.5) * height - size / 2
         sheet.text(f"{floor.number}, {floor.name}", TABLE_X + 2, base, size)
         for i, line in enumerate(board.lines):
             phase = result.tree.floor_phase(board, line, index)
-            text = f"кв. {flat_number(board, index, i)}: {phase.value}"
-            sheet.text(text, TABLE_X + 30 + width * (i + 0.5), base, min(size, width / 7), "middle")
+            text = f"кв. {flat_number(board, index, i)}: {_wire(phase)}"
+            sheet.text(text, TABLE_X + 30 + width * (i + 0.5), base, min(size, width / (9 if phase is Phase.ABC else 7)), "middle")

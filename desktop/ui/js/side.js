@@ -40,7 +40,7 @@ export function side() {
         .map(b => b.name)
         .join(' › ')}, QF${owner.lines.indexOf(line) + 1}`,
     ),
-    r && h('p', {}, `${r.device}, ${r.cable} мм². ${sentence(r.decided_by)}.`),
+    r && h('p', {}, `${r.device}, ${r.cable}. ${sentence(r.decided_by)}.`),
     line.board_id && state.page === 'tree' && h('button', {class: 'btn sm', data: {board: line.board_id}}, 'Открыть щит'),
     decision(line, r, at),
     r && conditions(r),
