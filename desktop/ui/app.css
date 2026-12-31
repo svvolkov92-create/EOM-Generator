@@ -2212,3 +2212,15 @@ dialog .plate span {
 .lines .inp.nm {
   min-width: 176px;
 }
+
+.whose {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mk {
+  margin: 6px 0 2px;
+  font-weight: 600;
+  font-size: 13px;
+}

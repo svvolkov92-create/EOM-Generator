@@ -423,6 +423,7 @@ const OFFICE_SETTINGS = [
   'burn_by',
   'rcbo',
   'switch',
+  'meters',
 ];
 const OFFICE_INFO = ['company', 'author', 'checker', 'chief'];
 const part = (source, names) => Object.fromEntries(names.map(name => [name, source[name]]));

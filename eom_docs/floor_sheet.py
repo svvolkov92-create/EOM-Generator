@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from eom_core.calc import BoardResult, LineResult, Result
+from eom_core.calc import FLAT_SWITCH_A, BoardResult, LineResult, Result, switch
 from eom_core.floors import flat_number
 from eom_core.model import Phase
 from eom_core.protocol import num
@@ -26,9 +26,10 @@ def draw(result: Result, item: BoardResult) -> list[Sheet]:
     rows = (len(board.lines) + 1) // 2
     bottom = TOP_Y - 20 - max(rows, 1) * BRANCH_STEP - (RIGHT_SHIFT if len(board.lines) > 1 else 0)
     _riser(sheet, result, item, bottom)
+    first = switch(result.project, FLAT_SWITCH_A).split()[0]
     for index, line in enumerate(board.lines):
         side = -1 if index < rows else 1
-        _branch(sheet, result.lines[line.id], index, side, TOP_Y - 20 - (index % rows) * BRANCH_STEP - (RIGHT_SHIFT if side > 0 else 0))
+        _branch(sheet, first, result.lines[line.id], index, side, TOP_Y - 20 - (index % rows) * BRANCH_STEP - (RIGHT_SHIFT if side > 0 else 0))
     _names(sheet, result, item, bottom)
     _phase_table(sheet, result, item)
     return [sheet]
@@ -60,7 +61,7 @@ def _riser(sheet: Sheet, result: Result, item: BoardResult, bottom: float) -> No
         sheet.hits.append(Hit("cell", feeder.id, CENTER_X + 13, bottom - 4.5 - 5 * i, 100, 5, field))
 
 
-def _branch(sheet: Sheet, item: LineResult, index: int, side: int, y: float) -> None:
+def _branch(sheet: Sheet, first: str, item: LineResult, index: int, side: int, y: float) -> None:
     line, device, cable = item.line, item.choice.device, item.choice.cable
     phase = _wire(item.phase)
     taps = ("L1", "L2", "L3") if item.phase is Phase.ABC else (phase,)
@@ -74,7 +75,7 @@ def _branch(sheet: Sheet, item: LineResult, index: int, side: int, y: float) -> 
     sheet.line(inner, y, at(22), y, NORMAL)
     sheet.dot(_wire_x("N"), y - 4)
     sheet.line(_wire_x("N"), y - 4, at(22), y - 4)
-    for d1, d2, title in ((22, 31, "ВН-32"), (52, 61, device.series)):
+    for d1, d2, title in ((22, 31, first), (52, 61, device.series)):
         for wire in (0.0, -4.0):
             width = NORMAL if not wire else 0.18
             sheet.line(at(d1), y + wire, at(d2 - 1.5), y + wire + 3.2, width)

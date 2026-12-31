@@ -96,7 +96,13 @@ export function ask(title, body, buttons, wide = false) {
   dialog.replaceChildren(form);
   dialog.returnValue = '';
   dialog.showModal();
-  return new Promise(resolve =>
-    dialog.addEventListener('close', () => resolve({choice: dialog.returnValue, fields: new FormData(form)}), {once: true}),
-  );
+  return new Promise(resolve => {
+    const closed = () => {
+      // Событие приходит с опозданием: это может быть закрытие прежнего окна, например строки поиска.
+      if (dialog.open && form.isConnected) return;
+      dialog.removeEventListener('close', closed);
+      resolve({choice: dialog.returnValue, fields: new FormData(form)});
+    };
+    dialog.addEventListener('close', closed);
+  });
 }

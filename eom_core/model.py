@@ -310,7 +310,7 @@ class CableChoice(Strict):
 
 
 def _all_series() -> list[str]:
-    return [s.name for s in catalog.builtin() if s.kind in catalog.BREAKERS and not s.magnetic]
+    return [s.name for s in catalog.main() if s.kind in catalog.BREAKERS and not s.magnetic]
 
 
 class OwnSeries(Strict):
@@ -360,6 +360,7 @@ class Settings(Strict):
     root_breakers: list[Name] = Field(default_factory=_all_series, min_length=1, max_length=100, description="Серии автоматов в ВРУ")
     rcbo: Text = Field("", description="Серия дифавтоматов; пусто — из каталога программы")
     switch: Text = Field("", description="Серия выключателей нагрузки; пусто — из каталога программы")
+    meters: Literal["", "Энергомера"] = Field("", description="Чьи счётчики; пусто — тип по ТУ")
     light_mm2: Section = Field(1.5, description="Наименьшее сечение групп освещения, принятое в отделе")
     socket_mm2: Section = Field(2.5, description="Наименьшее сечение розеточных групп, принятое в отделе")
     pipe_step_m: float = Field(0.3, gt=0, le=2, description="Шаг крепления труб")
@@ -458,7 +459,7 @@ class Released(Strict):
 
 
 class Project(Strict):
-    schema_version: Literal[5] = 5
+    schema_version: Literal[6] = 6
     info: Info = Field(default_factory=Info)
     source: Annotated[Transformer | KnownFault, Field(discriminator="kind")]
     settings: Settings = Field(default_factory=Settings)

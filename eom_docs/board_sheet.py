@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from eom_core.calc import BoardResult, InputResult, LineResult, Result
+from eom_core.calc import BoardResult, InputResult, LineResult, Result, meter_text
 from eom_core.loads import Demand, power_kw
 from eom_core.model import Kind, Load, Mode, Phase
 from eom_core.protocol import num
@@ -393,13 +393,20 @@ def _inputs(sheet: Sheet, result: Result, groups: list[Group], starts: list[floa
         entry = entries.get(group.section) or result.inputs[0]
         x = x0 + 15
         nodes.append((x, bus + 41 - 4 * number))
-        _section_input(sheet, entry, x, bus, (first, second) if two and number == 0 else (second, first) if two else (first, None))
+        _section_input(
+            sheet,
+            entry,
+            meter_text(result.project, entry.transformer),
+            x,
+            bus,
+            (first, second) if two and number == 0 else (second, first) if two else (first, None),
+        )
     reserved = next(((g, x) for g, x in zip(groups, starts, strict=True) if g.section == 3), None)
     if reserved:
         _taps(sheet, reserved[0], reserved[1], nodes, layout)
 
 
-def _section_input(sheet: Sheet, entry: InputResult, x: float, bus: float, feeds: tuple[float, float | None]) -> None:
+def _section_input(sheet: Sheet, entry: InputResult, meter: str, x: float, bus: float, feeds: tuple[float, float | None]) -> None:
     own, other = feeds
     if other is None:
         sheet.insert("SWITCH", x, bus + 44)
@@ -415,7 +422,7 @@ def _section_input(sheet: Sheet, entry: InputResult, x: float, bus: float, feeds
     sheet.text(title, x + 7, bus + 51, 2.5)
     sheet.line(x, bus + 44, x, bus + 34, NORMAL)
     sheet.insert("METER", x, bus + 26)
-    sheet.text(f"Учёт: {entry.transformer}", x + 6, bus + 29, 2.5)
+    sheet.text(f"Учёт: {meter}", x + 6, bus + 29, 2.5)
     sheet.line(x, bus + 26, x, bus + 23, NORMAL)
     sheet.insert("BREAKER", x, bus + 9)
     sheet.text(f"QF ввода {entry.section}: {entry.breaker}", x + 5, bus + 15, 2.5)
@@ -457,7 +464,7 @@ def _input(sheet: Sheet, result: Result, item: BoardResult, section: int, layout
     elif item.depth == 0:
         entry = next((e for e in result.inputs if e.section == section), result.inputs[0])
         demand = entry.demand
-        _section_input(sheet, entry, x + 6, layout.bus, (layout.bus + 66, None))
+        _section_input(sheet, entry, meter_text(result.project, entry.transformer), x + 6, layout.bus, (layout.bus + 66, None))
     else:
         demand = item.worst
         _board_input(sheet, result, item, x, layout.bus)
@@ -487,7 +494,7 @@ def _board_input(sheet: Sheet, result: Result, item: BoardResult, x: float, bus:
         sheet.line(x, bus + 21, x, bus + 18.5, NORMAL)
         sheet.insert("METER", x, bus + 10.5)
         sheet.line(x, bus + 10.5, x, bus, NORMAL)
-        sheet.text(f"Учёт: {item.meter}", x + 6, bus + 13.5, 2.5)
+        sheet.text(f"Учёт: {meter_text(result.project, item.meter)}", x + 6, bus + 13.5, 2.5)
     else:
         sheet.line(x, bus + 21, x, bus, NORMAL)
     text = x + 3

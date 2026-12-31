@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 
 from eom_core import bonding, catalog
-from eom_core.calc import BoardResult, LineResult, Result
+from eom_core.calc import FLAT_SWITCH_A, BoardResult, LineResult, Result, meter_model, switch
 from eom_core.floors import flat_number
 from eom_core.guard import Guard, Verdict
 from eom_core.loads import demand as node_demand
@@ -264,7 +264,7 @@ def specification(result: Result) -> Table:
     columns = ("Поз.", "Наименование и техническая характеристика", "Тип, марка", "Код", "Изготовитель", "Ед. изм.", "Кол.", "Масса ед., кг", "Примечание")
     note = (
         f"Длины кабелей и труб — с запасом {num(result.project.settings.cable_spare)} %, расчётная длина указана в примечании. "
-        "Коды IEK построены по правилу обозначения: сверьте их с каталогом перед заказом."
+        "Коды заказа построены по правилу обозначения: сверьте их с каталогом перед заказом."
     )
     return Table("spec", "Спецификация оборудования, изделий и материалов", columns, tuple(rows), note)
 
@@ -308,7 +308,7 @@ def _add_line(result: Result, item: LineResult, found: _Collector) -> None:
     if d.rcd_series:
         poles = 4 if d.poles == 3 else 2
         found.add(
-            DEVICES, f"Выключатель дифференциального тока {poles}P, {d.rcd_ma} мА, тип А", d.rcd_series, "шт.", same, place, "", catalog.builtin()[0].maker
+            DEVICES, f"Выключатель дифференциального тока {poles}P, {d.rcd_ma} мА, тип А", d.rcd_series, "шт.", same, place, "", catalog.kit(maker)["maker"]
         )
     if d.arc:
         found.add(DEVICES, f"Устройство защиты от дугового пробоя, {d.rated_a} А", "УЗДП", "шт.", same, place)
@@ -329,9 +329,12 @@ def _add_control(item: LineResult, found: _Collector, place: str, same: int) -> 
     line, device = item.line, item.choice.device
     if not line.control:
         return
-    rated = next((a for a in table("devices")["contactors"]["rated"] if a >= device.rated_a), device.rated_a)
-    poles = 3 if item.phase is Phase.ABC else 2
-    found.add(DEVICES, f"Контактор модульный {poles}P, {rated} А, катушка 230 В", "КМ", "шт.", same, place)
+    kit = catalog.kit(device.maker)
+    contactor = kit["contactors"]
+    rated = next((a for a in contactor["rated"] if a >= device.rated_a), device.rated_a)
+    poles = contactor.get("poles", 3) if item.phase is Phase.ABC else 2
+    maker = "" if kit["maker"] == catalog.MAIN else kit["maker"]
+    found.add(DEVICES, f"Контактор модульный {poles}P, {rated} А, катушка 230 В", contactor["series"], "шт.", same, place, "", maker)
     if line.control == "photo":
         found.add(DEVICES, "Фотореле с выносным датчиком", "", "шт.", same, place)
     if line.control == "sensor":
@@ -402,14 +405,14 @@ def _add_boards(result: Result, found: _Collector) -> None:
             _add_root(result, board, found)
             continue
         if board.floors:
-            _add_floor_boards(board, found)
+            _add_floor_boards(result, board, found)
             continue
         kind = "Панель питания электрооборудования СПЗ" if board.role == "fire" else "Щит распределительный"
         body = f", {board.enclosure}" if board.enclosure else ""
         found.add(SHIELDS, f"{kind} {board.name}{body}, модулей не менее {_modules(result, board)}", BY_FORM, "шт.", 1, board.name)
         _add_switch(result, item, found, board.name, 1)
         if item.meter:
-            found.add(METERS, f"Счётчик {'трёхфазный' if item.phase is Phase.ABC else 'однофазный'}, {item.meter}", "по ТУ", "шт.", 1, board.name)
+            _add_meter(result, found, "трёхфазный" if item.phase is Phase.ABC else "однофазный", item.meter, 1, board.name)
             _add_transformers(item.meter, found, board.name)
         if result.tree.feeder[board.id][1].reserved:
             found.add(SHIELDS, f"Шкаф АВР для {board.name}", BY_FORM, "шт.", 1, board.name)
@@ -421,13 +424,19 @@ def _add_boards(result: Result, found: _Collector) -> None:
 
 
 def _add_switch(result: Result, item: BoardResult, found: _Collector, place: str, count: int) -> None:
-    poles = "3P" if item.phase is Phase.ABC else "2P"
-    series, amps = item.switch.rsplit(" ", 2)[0], item.switch.rsplit(" ", 2)[1]
-    found.add(DEVICES, f"Выключатель нагрузки {poles}, {amps} А", series, "шт.", count, place, "", _maker(result, series))
+    _put_switch(result, item.switch, 3 if item.phase is Phase.ABC else 2, found, place, count)
 
 
-def _maker(result: Result, name: str) -> str:
-    return next((s.maker for s in catalog.of(result.project) if s.name == name), "")
+def _put_switch(result: Result, switch: str, poles: int, found: _Collector, place: str, count: float, note: str = "") -> None:
+    name, amps, _ = switch.rsplit(" ", 2)
+    series = next((s for s in catalog.of(result.project) if s.name == name), None)
+    code = catalog.order_code(series.code, poles, int(amps), "") if series else ""
+    found.add(DEVICES, f"Выключатель нагрузки {poles}P, {amps} А{note}", name, "шт.", count, place, code, series.maker if series else "")
+
+
+def _add_meter(result: Result, found: _Collector, kind: str, meter: str, count: float, place: str) -> None:
+    model = meter_model(result.project, meter)
+    found.add(METERS, f"Счётчик {kind}, {meter}", model or "по ТУ", "шт.", count, place, "", result.project.settings.meters)
 
 
 def _add_root(result: Result, board: Board, found: _Collector) -> None:
@@ -447,7 +456,7 @@ def _add_root(result: Result, board: Board, found: _Collector) -> None:
         )
         found.add(DEVICES, f"{'Переключатель вводов' if two else 'Выключатель нагрузки вводной'} {entry.switch_a} А", BY_FORM, "шт.", 1, board.name)
         found.add(DEVICES, "УЗИП класса I+II, 3P+N, с предохранителями", BY_FORM, "компл.", 1, board.name)
-        found.add(METERS, f"Счётчик трёхфазный, {entry.transformer}", "по ТУ", "шт.", 1, board.name)
+        _add_meter(result, found, "трёхфазный", entry.transformer, 1, board.name)
         _add_transformers(entry.transformer, found, board.name)
 
 
@@ -456,7 +465,7 @@ def _add_transformers(text: str, found: _Collector, place: str) -> None:
         found.add(METERS, f"Трансформатор тока {text.split('ТТ ')[1]} А, класс 0,5S", "по ТУ", "шт.", 3, place)
 
 
-def _add_floor_boards(board: Board, found: _Collector) -> None:
+def _add_floor_boards(result: Result, board: Board, found: _Collector) -> None:
     flats, count = len(board.lines), len(board.floors)
     place = short_name(board)
     found.add(SHIELDS, f"Щит этажный на {flats} кв., с отсеками учёта и связи", board.enclosure or BY_FORM, "шт.", count, place)
@@ -464,18 +473,9 @@ def _add_floor_boards(board: Board, found: _Collector) -> None:
         own = sum(1 for x in board.lines if (x.phase is Phase.ABC) is three)
         if not own:
             continue
-        found.add(
-            DEVICES,
-            f"Выключатель нагрузки {'3P' if three else '2P'}, 63 А, до счётчика",
-            "ВН-32",
-            "шт.",
-            own * count,
-            place,
-            "",
-            catalog.builtin()[0].maker,
-        )
-        meter = "Счётчик трёхфазный прямого включения, 3×230/400 В, 5(80) А" if three else "Счётчик однофазный 230 В, 5(80) А"
-        found.add(METERS, meter, "по ТУ", "шт.", own * count, place)
+        _put_switch(result, switch(result.project, FLAT_SWITCH_A), 3 if three else 2, found, place, own * count, ", до счётчика")
+        kind, meter = ("трёхфазный прямого включения", "3×230/400 В, 5(80) А") if three else ("однофазный", "230 В, 5(80) А")
+        _add_meter(result, found, kind, meter, own * count, place)
 
 
 def _modules(result: Result, board: Board) -> int:

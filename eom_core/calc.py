@@ -18,6 +18,7 @@ from .tree import Leaf, Tree, fixed_as_load
 MAX_PASSES = 8
 MOTORS = frozenset({Kind.MOTOR, Kind.LIFT, Kind.FIRE})
 RISER_SHARE = 0.6  # остальное — линии от этажного щита до квартиры
+FLAT_SWITCH_A = 63  # до счётчика квартиры
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +148,7 @@ def _pass(
             pair.high.three_phase_ka(volts),
             pair.low.plus_resistance(project.settings.arc_mohm).single_phase_ka(volts),
             drop,
-            _switch(project, chosen[feeder[1].id].device.rated_a) if feeder else "",
+            switch(project, chosen[feeder[1].id].device.rated_a) if feeder else "",
             _meter(board, demands[board.id], tree.board_phase(board)),
         )
     return chosen
@@ -180,7 +181,7 @@ def _panel(project: Project, tree: Tree, demands: dict[str, dict[Mode, Demand]],
     low = pair.low.plus_resistance(project.settings.arc_mohm)
     phase = tree.board_phase(panel)
     result.boards[panel.id] = BoardResult(
-        panel, phase, 0, demands[panel.id], pair.high.three_phase_ka(volts), low.single_phase_ka(volts), drop, _switch(project, rated or 63)
+        panel, phase, 0, demands[panel.id], pair.high.three_phase_ka(volts), low.single_phase_ka(volts), drop, switch(project, rated or FLAT_SWITCH_A)
     )
 
 
@@ -330,10 +331,9 @@ def _rcbo(project: Project) -> catalog.Series:
     return next(s for s in catalog.of(project) if s.kind == "rcbo" and project.settings.rcbo in ("", s.name))
 
 
-def _switch(project: Project, rated: int) -> str:
-    switches = [s for s in catalog.of(project) if s.kind == "switch"]
-    chosen = [s for s in switches if s.name == project.settings.switch]
-    for series in (*chosen, *(s for s in switches if not s.own)):
+def switch(project: Project, rated: int) -> str:
+    chosen = [s for s in catalog.of(project) if s.kind == "switch" and s.name == project.settings.switch]
+    for series in (*chosen, *(s for s in catalog.main() if s.kind == "switch")):
         for amps in series.rated:
             if amps >= rated:
                 return f"{series.name} {amps} А"
@@ -351,6 +351,24 @@ def _meter(board: Board, demands: dict[Mode, Demand], phase: Phase) -> str:
     return f"3×230/400 В, 5(10) А, {_transformer(amps)}"
 
 
+def meter_model(project: Project, meter: str) -> str:
+    """Обозначение счётчика выбранного изготовителя; пусто — тип по техническим условиям."""
+    if not project.settings.meters or not meter:
+        return ""
+    if meter == "прямого включения":
+        meter = f"3×230/400 В, 5({table('devices')['ct']['direct_max_a']}) А"
+    elif meter.startswith("ТТ "):
+        meter = "3×230/400 В, 5(10) А"
+    model: str = table("devices")["meters"]["models"][meter.split(", ТТ ")[0]]
+    return model
+
+
+def meter_text(project: Project, meter: str) -> str:
+    """Подпись на схеме: модель и параметры."""
+    model = meter_model(project, meter)
+    return f"{model.split()[0]}, {meter}" if model else meter
+
+
 def _transformer(amps: float) -> str:
     primary = table("devices")["ct"]["primary"]
     return f"ТТ {next((a for a in primary if a >= amps), primary[-1])}/5"
@@ -362,7 +380,9 @@ def _inputs(project: Project, tree: Tree, result: Result) -> list[InputResult]:
     sections = sorted({x.section for x in lines}) or [1]
     whole = result.boards[root.id].worst
     moulded = [s for s in catalog.of(project) if s.moulded and s.name in project.settings.root_breakers]
-    moulded += [s for s in catalog.builtin() if s.moulded and s not in moulded]
+    makers = {s.maker for s in moulded if not s.own} or {catalog.MAIN}
+    moulded += [s for s in catalog.builtin() if s.moulded and s.maker in makers and s not in moulded]
+    spare = [s for s in catalog.main() if s.moulded]
     found = []
     for section in sections:
         demand = loads.demand(project, tree.leaves(root, section), Mode.NORMAL, house=True)
@@ -370,7 +390,7 @@ def _inputs(project: Project, tree: Tree, result: Result) -> list[InputResult]:
         need = max(demand.current_a, max((d.rated_a for d in devices), default=0) * project.settings.step)
         if project.settings.selective:
             need = max(need, max((d.trip_high_a for d in devices), default=0) / table("devices")["trip"]["moulded"][0])
-        device = _input_device(moulded, need, result.boards[root.id].ik3_ka)
+        device = _input_device((moulded, spare), need, result.boards[root.id].ik3_ka)
         amps = device.rated_a
         # Переключатель вводов в послеаварийном режиме несёт весь дом.
         switch = next((a for a in (100, 250, 400, 630, 1000, 1600) if a >= max(whole.current_a, amps) - 1e-9), 1600)
@@ -379,13 +399,14 @@ def _inputs(project: Project, tree: Tree, result: Result) -> list[InputResult]:
     return found
 
 
-def _input_device(series: list[catalog.Series], need: float, ik3_ka: float) -> Device:
-    """Наименьший номинал из отмеченных серий ВРУ, а если их не хватает — из каталога программы."""
-    options = [(a, s.icu_ka < ik3_ka, i, s) for i, s in enumerate(series) for a in s.rated if a >= need - 1e-9]
-    chosen = [x for x in options if x[3].own] or options
-    if chosen:
-        amps, _, _, best = min(chosen, key=lambda x: x[:3])
+def _input_device(pools: tuple[list[catalog.Series], ...], need: float, ik3_ka: float) -> Device:
+    """Наименьший номинал из отмеченных серий ВРУ и серий тех же изготовителей, а если их не хватает — из основного каталога."""
+    for series in pools:
+        options = [(a, s.icu_ka < ik3_ka, i, s) for i, s in enumerate(series) for a in s.rated if a >= need - 1e-9]
+        if options:
+            amps, _, _, best = min([x for x in options if x[3].own] or options, key=lambda x: x[:3])
+            break
     else:
-        best = max(series, key=lambda s: s.rated[-1])
+        best = max(pools[-1], key=lambda s: s.rated[-1])
         amps = best.rated[-1]
     return Device(best.name, amps, "", 3, best.icu_ka, True, trip=best.trip, maker=best.maker, code=best.code)

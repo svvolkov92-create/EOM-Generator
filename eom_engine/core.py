@@ -133,7 +133,14 @@ class Engine:
         ways = {k: v for k, v in table("cables_50571")["ways"].items() if isinstance(v, dict)}
         return {
             "brands": table("cables_22483")["brands"],
-            "breakers": [{"series": s.name, "icu_ka": s.icu_ka, "rated": s.rated} for s in series.builtin() if s.kind in series.BREAKERS and not s.magnetic],
+            "breakers": [
+                {"series": s.name, "maker": s.maker, "icu_ka": s.icu_ka, "rated": s.rated}
+                for s in series.builtin()
+                if s.kind in series.BREAKERS and not s.magnetic
+            ],
+            "single": [{"name": s.name, "maker": s.maker, "kind": s.kind} for s in series.builtin() if s.kind in ("rcbo", "switch") and s.maker != series.MAIN],
+            "makers": list(dict.fromkeys(s.maker for s in series.builtin())),
+            "meters": [table("devices")["meters"]["maker"]],
             "sections": list(SECTIONS),
             "ways": [{"id": key, "title": way["title"], "pipe": way["pipe"]} for key, way in ways.items()],
             "symbols": [{"id": key, "title": title, "svg": _picture(key, title)} for key, title in table("symbols")["titles"].items()],

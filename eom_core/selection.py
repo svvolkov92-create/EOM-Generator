@@ -310,11 +310,11 @@ def _largest(duty: Duty) -> Device:
 def _catalog(duty: Duty) -> list[Series]:
     """Серии, из которых можно выбирать для этой линии.
 
-    Без теплового расцепителя — своя серия; крупнее неё есть только ВА88, об этом скажет проверка.
+    Без теплового расцепителя — своя серия IEK; крупнее неё есть только ВА88, об этом скажет проверка.
     """
     breakers = [s for s in duty.catalog if s.kind in catalog.BREAKERS]
     if duty.magnetic:
-        return [s for s in breakers if s.magnetic or (s.moulded and not s.own)]
+        return [s for s in breakers if s.magnetic or (s.moulded and s.maker == catalog.MAIN and not s.own)]
     return [s for s in breakers if s.name in duty.series]
 
 
@@ -340,7 +340,6 @@ def _rated_device(duty: Duty, rated: int) -> Device:
     ik_ka = _start_ka(duty)
     three = duty.phase is Phase.ABC
     curve = CURVES.get(duty.kind, "C") if duty.kind else "C"
-    data = table("devices")
     wanted = duty.line.arc if duty.line.arc is not None else duty.arc_protection and duty.kind in ARC_KINDS
     arc = wanted and rated <= ARC_MAX_A and not duty.fire and not three
     rcd = duty.kind in RCD_KINDS and rated <= FINAL_MAX_A and not duty.fire
@@ -348,16 +347,18 @@ def _rated_device(duty: Duty, rated: int) -> Device:
     if rcd and not three and rated in rcbo.rated and rcbo.icu_ka >= ik_ka:
         curve = "C" if "C" in rcbo.curves else rcbo.curves[0]
         return Device(rcbo.name, rated, curve, 2, rcbo.icu_ka, False, 30, arc=arc, trip=rcbo.trip, maker=rcbo.maker, code=rcbo.code)
-    everything = [s for s in catalog.builtin() if s.kind in catalog.BREAKERS and not s.magnetic]
+    everything = [s for s in catalog.main() if s.kind in catalog.BREAKERS and not s.magnetic]
     fitting = [s for s in _catalog(duty) if rated in _rated(s, duty)] or [s for s in everything if rated in s.rated]
     if not fitting:  # номинал инженера вне каталога: ближайшая серия, проверку покажет отчёт
         fitting = [min(everything, key=lambda s: min(abs(rated - a) for a in s.rated))]
-    series = next((s for s in fitting if s.icu_ka >= ik_ka * (1 - 1e-9)), fitting[-1])
+    strong = [s for s in fitting if s.icu_ka >= ik_ka * (1 - 1e-9)] or fitting[-1:]
+    # Простая серия без нужной характеристики уступает следующей модульной, у которой она есть.
+    series = next((s for s in strong if not s.moulded and curve in s.curves), strong[0])
     moulded = series.moulded
     if not moulded and curve not in series.curves:
         curve = "C" if "C" in series.curves else series.curves[0]
     poles = 3 if three or moulded else 2 if duty.kind is Kind.FLATS else 1  # ввод квартиры — двухполюсный
-    rcd_series = data["rcd"]["series"] if rcd else ""
+    rcd_series = catalog.kit(series.maker)["rcd"]["series"] if rcd else ""
     return Device(
         series.name,
         rated,

@@ -973,3 +973,24 @@ def test_recent_objects_and_previous_versions(page, tmp_path):
     page.wait_for_function("() => document.querySelector('#title').textContent.includes('Многоквартирный')")
     open_board(page, "ЩО")
     assert names(page)[0] == "Зал после правки"
+
+
+def test_maker_is_chosen_by_one_button(page):
+    find(page, "подобрать кабели")
+    page.keyboard.press("Enter")
+    page.locator(".whose").get_by_role("button", name="DKC").click()
+    assert page.locator("#dialog [data-maker=IEK]:checked").count() == 0
+    assert page.locator("#dialog select[name=rcbo]").input_value() == "MDR63N"
+    page.locator("#dialog select[name=meters]").select_option("Энергомера")
+    page.get_by_role("button", name="Подобрать", exact=True).click()
+    toasted(page, "Подбор выполнен")
+    go(page, "spec")
+    page.wait_for_function("() => document.querySelector('#page').textContent.includes('MGS')")
+    text = page.inner_text("#page")
+    assert "MD63N-3P" in text
+    assert "CE307" in text
+    find(page, "подобрать кабели")
+    page.keyboard.press("Enter")
+    page.locator(".whose").get_by_role("button", name="IEK").click()
+    page.get_by_role("button", name="Подобрать", exact=True).click()
+    page.wait_for_function("() => !document.querySelector('#page').textContent.includes('MD63N')")

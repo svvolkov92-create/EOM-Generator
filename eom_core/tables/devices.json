@@ -1,7 +1,7 @@
 {
  "meta": {
-  "document": "Каталоги IEK",
-  "edition": "ВА88 — каталог, серии ВА47 — сводка по сериям",
+  "document": "Каталоги IEK, DKC и Энергомеры",
+  "edition": "ВА88 — каталог, остальное — сводки по сериям",
   "effective": null,
   "source": "iek.ru, elektro.ru, pozhproekt.ru",
   "verified_by": null
@@ -316,5 +316,127 @@
   ],
   "clause": "ПУЭ, п. 1.5.17",
   "direct_max_a": 100
+ },
+ "others": [
+  {
+   "maker": "DKC",
+   "document": "DKC, серии YON max",
+   "source": "названия и коды позиций на dkc.ru; ряды номиналов — electrica220.ru, bonpet.tech",
+   "note": "у MGS уставка от КЗ — 10×Iн, допуск ±20 % по ГОСТ IEC 60947-2",
+   "breakers": [
+    {
+     "series": "MD63S",
+     "type": "modular",
+     "rated": [6, 10, 16, 20, 25, 32, 40, 50, 63],
+     "curves": ["B", "C"],
+     "icu_ka": 4.5,
+     "code": "MD63S-{полюса}P{хар}{номинал}"
+    },
+    {
+     "series": "MD63N",
+     "type": "modular",
+     "rated": [6, 10, 16, 20, 25, 32, 40, 50, 63],
+     "curves": ["B", "C", "D"],
+     "icu_ka": 6,
+     "code": "MD63N-{полюса}P{хар}{номинал}"
+    },
+    {
+     "series": "MD63H",
+     "type": "modular",
+     "rated": [6, 10, 16, 20, 25, 32, 40, 50, 63],
+     "curves": ["B", "C", "D"],
+     "icu_ka": 10,
+     "code": "MD63H-{полюса}P{хар}{номинал}"
+    },
+    {
+     "series": "MD125H",
+     "type": "modular",
+     "rated": [80, 100, 125],
+     "curves": ["B", "C", "D"],
+     "icu_ka": 10,
+     "code": "MD125H-{полюса}P{хар}{номинал}"
+    },
+    {
+     "series": "MGS125M",
+     "type": "moulded",
+     "rated": [16, 20, 25, 32, 40, 50, 63, 80, 100, 125],
+     "curves": [],
+     "icu_ka": 25,
+     "code": "MGS125M-3TAMF0{номинал3}"
+    },
+    {
+     "series": "MGS160N",
+     "type": "moulded",
+     "rated": [32, 40, 50, 63, 80, 100, 125, 160],
+     "curves": [],
+     "icu_ka": 36,
+     "code": "MGS160N-3TAMF0{номинал3}"
+    },
+    {
+     "series": "MGS250N",
+     "type": "moulded",
+     "rated": [200, 250],
+     "curves": [],
+     "icu_ka": 36,
+     "code": "MGS250N-3TAMF0{номинал3}"
+    },
+    {
+     "series": "MGS400S",
+     "type": "moulded",
+     "rated": [300, 350, 400],
+     "curves": [],
+     "icu_ka": 60,
+     "code": "MGS400S-3TAMF0{номинал3}"
+    },
+    {
+     "series": "MGS630S",
+     "type": "moulded",
+     "rated": [500, 630],
+     "curves": [],
+     "icu_ka": 60,
+     "code": "MGS630S-3TAMF0{номинал3}"
+    },
+    {
+     "series": "MGS800S",
+     "type": "moulded",
+     "rated": [800],
+     "curves": [],
+     "icu_ka": 60,
+     "code": "MGS800S-3TAMF0{номинал3}"
+    }
+   ],
+   "moulded_trip": [8, 12],
+   "rcbo": {
+    "series": "MDR63N",
+    "rated": [6, 10, 16, 20, 25, 32, 40, 50, 63],
+    "icu_ka": 6,
+    "code": "MDR63N-1N2{хар}{номинал}-A"
+   },
+   "rcd": {
+    "series": "MDL100"
+   },
+   "switches": [
+    {
+     "series": "MSD",
+     "rated": [40, 63, 80, 100],
+     "code": "MSD-{полюса}P{номинал}"
+    }
+   ],
+   "contactors": {
+    "series": "MCE",
+    "rated": [16, 20, 25, 40, 63],
+    "poles": 4
+   }
+  }
+ ],
+ "meters": {
+  "maker": "Энергомера",
+  "document": "energomera.ru, счётчики CE207 и CE307 со СПОДЭС",
+  "models": {
+   "230 В, 5(80) А": "CE207 R7.849.2.OA.QUVLF SPDS",
+   "3×230/400 В, 5(80) А": "CE307 R34.749.OA.QYUVLFZ SPDS",
+   "3×230/400 В, 5(100) А": "CE307 S34.746.OA.QYUVLFZ SPDS",
+   "3×230/400 В, 5(10) А": "CE307 R34.543.OAA.SYUVLFZ SPDS"
+  }
  }
 }

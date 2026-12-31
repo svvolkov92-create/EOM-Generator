@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .tables import table
 
@@ -34,33 +34,58 @@ class Series:
         return self.kind == "moulded"
 
 
+MAIN = "IEK"  # изготовитель по умолчанию: его сериями программа закрывает то, чего нет у остальных
+
+
+@cache
+def _kits() -> dict[str, dict[str, Any]]:
+    """Разделы каталога по изготовителям."""
+    data = table("devices")
+    main = {**data, "maker": MAIN, "document": data["meta"]["document"]}
+    main["breakers"] = [{**b, "code": data["articles"].get(b["series"], "")} for b in data["breakers"]]
+    return {kit["maker"]: kit for kit in (main, *data["others"])}
+
+
+def kit(maker: str) -> dict[str, Any]:
+    """Каталог изготовителя. Для серий отдела дополнительные аппараты берутся у основного."""
+    return _kits().get(maker, _kits()[MAIN])
+
+
 @cache
 def builtin() -> tuple[Series, ...]:
-    data = table("devices")
-    maker, codes, source = data["articles"]["maker"], data["articles"], data["meta"]["document"]
-    found = [
-        Series(
-            b["series"],
-            maker,
-            b["type"],
-            tuple(b["rated"]),
-            tuple(b["curves"]),
-            b["icu_ka"],
-            code=codes.get(b["series"], ""),
-            source=source,
-            magnetic=b.get("magnetic", False),
-            single_rated=tuple(b.get("single_rated", ())),
-        )
-        for b in data["breakers"]
-    ]
-    rcbo = data["rcbo"]
-    found.append(Series(rcbo["series"], maker, "rcbo", tuple(rcbo["rated"]), ("C",), rcbo["icu_ka"], source=source))
-    found += [Series(s["series"], maker, "switch", tuple(s["rated"]), source=source) for s in data["switches"]]
+    found = []
+    for maker, data in _kits().items():
+        source = data["document"]
+        trip = data.get("moulded_trip")
+        for b in data["breakers"]:
+            series = Series(
+                b["series"],
+                maker,
+                b["type"],
+                tuple(b["rated"]),
+                tuple(b["curves"]),
+                b["icu_ka"],
+                trip=(float(trip[0]), float(trip[1])) if trip and b["type"] == "moulded" else None,
+                code=b["code"],
+                source=source,
+                magnetic=b.get("magnetic", False),
+                single_rated=tuple(b.get("single_rated", ())),
+            )
+            found.append(series)
+        rcbo = data["rcbo"]
+        found.append(Series(rcbo["series"], maker, "rcbo", tuple(rcbo["rated"]), ("C",), rcbo["icu_ka"], code=rcbo.get("code", ""), source=source))
+        found += [Series(s["series"], maker, "switch", tuple(s["rated"]), code=s.get("code", ""), source=source) for s in data["switches"]]
     return tuple(found)
 
 
+def main() -> tuple[Series, ...]:
+    return tuple(s for s in builtin() if s.maker == MAIN)
+
+
 def of(project: Project) -> tuple[Series, ...]:
-    return (*builtin(), *(_own(x) for x in project.catalog))
+    """Серия отдела важнее одноимённой из программы: её могли загрузить до того, как она появилась здесь."""
+    own = {x.name for x in project.catalog}
+    return (*(s for s in builtin() if s.maker == MAIN or s.name not in own), *(_own(x) for x in project.catalog))
 
 
 def _own(x: OwnSeries) -> Series:
