@@ -6,16 +6,14 @@
 
 from __future__ import annotations
 
-import zipfile
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
-from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 from pydantic import ValidationError
 
@@ -23,10 +21,10 @@ from eom_core.loads import power_kw
 from eom_core.model import Board, Kind, Line, Load, Phase, Project, Segment
 from eom_core.protocol import num
 
-from .files import FileProblem, checked, describe
+from . import excel
+from .excel import number, plain, put
+from .files import FileProblem, describe
 
-MAX_BYTES = 10 * 1024 * 1024
-MAX_UNPACKED = 100 * 1024 * 1024
 MAX_ROWS = 2000
 MAX_BLANK = 50  # столько пустых строк подряд — конец таблицы
 SHEET = "Нагрузки"
@@ -87,15 +85,15 @@ def template(project: Project, path: Path) -> None:
     notes = book.create_sheet("Как заполнять")
     for row, (_, title, _, hint, required) in enumerate(COLUMNS, 1):
         for column, text in enumerate((title, "обязательно" if required else "", hint), 1):
-            _put(notes.cell(row, column), text)
-    _put(notes.cell(len(COLUMNS) + 2, 1), "Виды нагрузки")
-    _put(notes.cell(len(COLUMNS) + 2, 2), "Щиты проекта")
+            put(notes.cell(row, column), text)
+    put(notes.cell(len(COLUMNS) + 2, 1), "Виды нагрузки")
+    put(notes.cell(len(COLUMNS) + 2, 2), "Щиты проекта")
     first = len(COLUMNS) + 3
     kinds = [names[0] for names in KINDS.values()]
     boards = [b.name for b in project.boards if _holds(b)]
     for column, names in ((1, kinds), (2, boards)):
         for offset, text in enumerate(names):
-            _put(notes.cell(first + offset, column), text)
+            put(notes.cell(first + offset, column), text)
     for column, width in ((1, 30), (2, 30), (3, 80)):
         notes.column_dimensions[get_column_letter(column)].width = width
     fields = [c[0] for c in COLUMNS]
@@ -109,11 +107,6 @@ def template(project: Project, path: Path) -> None:
     book.save(path)
 
 
-def _put(cell: Any, text: str) -> None:
-    cell.value = text
-    cell.data_type = "s"  # «=…» из названия щита не должно стать формулой
-
-
 def _holds(board: Board) -> bool:
     return not board.floors and board.role != "flat"
 
@@ -122,27 +115,7 @@ def _holds(board: Board) -> bool:
 
 
 def read(path: str) -> list[Entry]:
-    target = checked(path, ".xlsx")
-    try:
-        if target.stat().st_size > MAX_BYTES:
-            raise FileProblem("Файл больше 10 МБ, это не похоже на таблицу нагрузок.")
-        with zipfile.ZipFile(target) as archive:
-            if sum(x.file_size for x in archive.infolist()) > MAX_UNPACKED:
-                raise FileProblem("Файл распаковывается больше чем в 100 МБ, загрузка остановлена.")
-        book = load_workbook(target, read_only=True, data_only=True)
-    except OSError as exc:
-        raise FileProblem(f"Файл не читается: {exc.strerror or 'ошибка чтения'}. Возможно, он открыт в Excel.") from exc
-    except (zipfile.BadZipFile, InvalidFileException, KeyError, ValueError) as exc:
-        raise FileProblem("Файл не похож на таблицу Excel. Сохраните его как .xlsx.") from exc
-    try:
-        sheet = book[SHEET] if SHEET in book.sheetnames else book.worksheets[0]
-        return _entries(sheet)
-    except FileProblem:
-        raise
-    except Exception as exc:  # повреждённая разметка внутри архива проявляется только при чтении строк
-        raise FileProblem("Таблица внутри файла повреждена. Откройте её в Excel и сохраните заново.") from exc
-    finally:
-        book.close()
+    return excel.read(path, SHEET, _entries)
 
 
 def _entries(sheet: Any) -> list[Entry]:
@@ -150,14 +123,14 @@ def _entries(sheet: Any) -> list[Entry]:
     scale = 1.0
     found: list[Entry] = []
     blank = 0
-    for number, cells in enumerate(sheet.iter_rows(values_only=True, max_col=60), 1):
+    for row, cells in enumerate(sheet.iter_rows(values_only=True, max_col=60), 1):
         if not places:
             places, scale = _header(cells)
-            if not places and number >= 20:
+            if not places and row >= 20:
                 break
             continue
         values = {name: cells[index] if index < len(cells) else None for name, index in places.items()}
-        if all(_text(v) == "" for v in values.values()):
+        if all(plain(v) == "" for v in values.values()):
             blank += 1
             if blank > MAX_BLANK:
                 break
@@ -165,7 +138,7 @@ def _entries(sheet: Any) -> list[Entry]:
         blank = 0
         if len(found) == MAX_ROWS:
             raise FileProblem(f"В таблице больше {MAX_ROWS} строк. Разделите файл.")
-        found.append(_entry(number, values, scale))
+        found.append(_entry(row, values, scale))
     if not places:
         missing = ", ".join(f"«{title}»" for _, title, _, _, required in COLUMNS if required)
         raise FileProblem(f"Не найдена строка заголовков. Нужны графы: {missing}. Возьмите шаблон.")
@@ -176,7 +149,7 @@ def _header(cells: tuple[Any, ...]) -> tuple[dict[str, int], float]:
     places: dict[str, int] = {}
     scale = 1.0
     for index, cell in enumerate(cells):
-        text = _text(cell).lower()
+        text = plain(cell).lower()
         if not text:
             continue
         for name, title, marks, _, _ in COLUMNS:
@@ -190,27 +163,19 @@ def _header(cells: tuple[Any, ...]) -> tuple[dict[str, int], float]:
     return (places, scale) if required <= places.keys() else ({}, 1.0)
 
 
-def _text(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value).strip()
-
-
 def _entry(row: int, raw: dict[str, Any], scale: float) -> Entry:
     entry = Entry(row)
     for name in ("position", "name", "board", "level"):
-        entry.values[name] = " ".join(_text(raw.get(name)).split())
+        entry.values[name] = " ".join(plain(raw.get(name)).split())
     for name in ("name", "board"):
         if not entry.values[name]:
             _problem(entry, name, "не заполнено")
-    entry.values["kind"] = _kind(_text(raw.get("kind")))
+    entry.values["kind"] = _kind(plain(raw.get("kind")))
     if entry.values["kind"] is None:
-        _problem(entry, "kind", f"«{_text(raw.get('kind'))}» нет в списке" if _text(raw.get("kind")) else "не заполнено")
+        _problem(entry, "kind", f"«{plain(raw.get('kind'))}» нет в списке" if plain(raw.get("kind")) else "не заполнено")
     _read_numbers(entry, raw, scale)
     for name in ("fire_safety", "off_in_fire", "reserve"):
-        text = _text(raw.get(name)).lower()
+        text = plain(raw.get(name)).lower()
         entry.values[name] = text in YES
         if text not in YES | NO:
             _problem(entry, name, f"«{text}» — ответьте да или нет")
@@ -225,29 +190,19 @@ def _problem(entry: Entry, name: str, reason: str) -> None:
 def _read_numbers(entry: Entry, raw: dict[str, Any], scale: float) -> None:
     for name in ("qty", "unit_kw", "phases", "cos", "start_ratio", "length_m"):
         try:
-            entry.values[name] = _number(raw.get(name))
+            entry.values[name] = number(raw.get(name))
         except ValueError:
             entry.values[name] = None
-            _problem(entry, name, f"«{_text(raw.get(name))}» — не число")
+            _problem(entry, name, f"«{plain(raw.get(name))}» — не число")
     power, qty = entry.values["unit_kw"], entry.values["qty"]
     if power is not None:
         entry.values["unit_kw"] = power * scale
-    elif not _text(raw.get("unit_kw")):
+    elif not plain(raw.get("unit_kw")):
         _problem(entry, "unit_kw", "не заполнено")
     if entry.values["phases"] not in (None, 1, 3):
         _problem(entry, "phases", "должно быть 1 или 3")
     if qty is not None and qty != int(qty):
         _problem(entry, "qty", "должно быть целым")
-
-
-def _number(value: Any) -> float | None:
-    text = _text(value).replace("\u00a0", "").replace(" ", "").replace(",", ".")
-    if isinstance(value, bool):
-        raise ValueError
-    number = float(text) if text else None
-    if number is not None and not abs(number) < 1e9:  # и бесконечность, и NaN
-        raise ValueError
-    return number
 
 
 def _kind(text: str) -> Kind | None:

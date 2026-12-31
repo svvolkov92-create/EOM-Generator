@@ -83,13 +83,27 @@ export async function attempt(work) {
 }
 
 export function addLine(boardId = state.board) {
-  const id = newId('l');
   const board = boardOf(boardId);
   if (board.floors.length && board.lines.length >= 12) {
     toast('В этажном щите не больше 12 квартир. Добавьте на этаж второй щит.');
     return;
   }
-  const phase = state.result?.boards[boardId]?.phase ?? 'ABC';
+  const line = freshLine(board);
+  change(() => board.lines.push(line));
+  select({page: 'board', board: boardId, line: line.id});
+}
+
+/** Несколько пустых линий и их заполнение — одна правка, чтобы отменялась целиком. */
+export function addLines(board, count, fill) {
+  change(() => {
+    for (let i = 0; i < count; i += 1) board.lines.push(freshLine(board));
+    fill();
+  });
+}
+
+function freshLine(board) {
+  const id = newId('l');
+  const phase = state.result?.boards[board.id]?.phase ?? 'ABC';
   const line = {
     ...DEFAULTS,
     id,
@@ -105,8 +119,7 @@ export function addLine(boardId = state.board) {
     Object.assign(line, {name: `Квартира ${board.lines.length + 1}`, load: consumer('flats'), phase: 'ABC'[board.lines.length % 3]});
     if (last) line.route = structuredClone(last.route);
   }
-  change(() => board.lines.push(line));
-  select({page: 'board', board: boardId, line: id});
+  return line;
 }
 
 export function addBoard(parentId) {
@@ -267,12 +280,10 @@ export function setBuild(id, build) {
   change(() => Object.assign(lineOf(id), {build, cable_mm2: null, brand: null, ...(lineOf(id).device_a ? {} : {override_reason: ''})}));
 }
 
-export function setKind(id, kind) {
-  change(() => {
-    const line = lineOf(id);
-    const old = line.load;
-    line.load = {...consumer(kind), qty: old.qty, unit_kw: kind === 'flats' ? 0 : old.unit_kw || 0.5, reserve: old.reserve};
-  });
+/** Другой вид нагрузки — другие cos φ, пуск и защита: они начинаются заново. */
+export function setKind(line, kind) {
+  const old = line.load;
+  line.load = {...consumer(kind), qty: old.qty, unit_kw: kind === 'flats' ? 0 : old.unit_kw || 0.5, reserve: old.reserve};
 }
 
 // --- файлы ----------------------------------------------------------------------------------------------------------
@@ -301,7 +312,7 @@ export async function createNew() {
   if (!project) return;
   if (choice === 'empty') {
     project.boards = [emptyBoard('vru', 'ВРУ')];
-    project.extras = [];
+    Object.assign(project, {extras: [], marks: [], bonds: []});
     Object.assign(project.info, {name: 'Новый объект', code: '', allowed_kw: null});
   }
   await load(await withOffice(project), null);
@@ -323,14 +334,16 @@ const OFFICE_SETTINGS = [
   'arc_protection',
   'selective',
   'burn_by',
+  'rcbo',
+  'switch',
 ];
 const OFFICE_INFO = ['company', 'author', 'checker', 'chief'];
 const part = (source, names) => Object.fromEntries(names.map(name => [name, source[name]]));
 
 export function saveOffice() {
-  const {settings, info} = state.project;
+  const {settings, info, catalog} = state.project;
   try {
-    localStorage.setItem(OFFICE, JSON.stringify({settings: part(settings, OFFICE_SETTINGS), info: part(info, OFFICE_INFO)}));
+    localStorage.setItem(OFFICE, JSON.stringify({settings: part(settings, OFFICE_SETTINGS), info: part(info, OFFICE_INFO), catalog}));
     toast('Настройки отдела сохранены: с них начнётся каждый новый проект на этом компьютере');
   } catch {
     toast('Не сохранено: хранилище программы недоступно.');
@@ -345,6 +358,7 @@ async function withOffice(project) {
     const next = structuredClone(project);
     Object.assign(next.settings, office.settings);
     Object.assign(next.info, office.info);
+    next.catalog = office.catalog ?? [];
     return await call('restore', {project: next});
   } catch {
     toast('Настройки отдела не подошли к этой версии. Сохраните их заново.');
@@ -446,6 +460,37 @@ export function addExtra() {
 
 export function removeExtra(index) {
   change(project => project.extras.splice(Number(index), 1));
+}
+
+export function addBond() {
+  change(project => project.bonds.push({name: 'Новая часть', kind: 'main', conductor: '', length_m: 0}));
+}
+
+export const removeBond = index => change(project => project.bonds.splice(Number(index), 1));
+
+/** То, что присоединяют почти в каждом жилом доме. Уже вписанное не повторяется. */
+export function usualBonds() {
+  const present = new Set(state.project.bonds.map(b => b.name));
+  const fresh = Object.entries(state.catalog.usual_bonds).flatMap(([kind, names]) =>
+    names.filter(name => !present.has(name)).map(name => ({name, kind, conductor: '', length_m: 0})),
+  );
+  if (!fresh.length) return toast('Обычный набор уже в таблице.');
+  return change(project => (project.bonds = [...project.bonds, ...fresh].slice(0, 40)));
+}
+
+/** Серия из каталога отдела; в настройках подбора её тоже больше нет. */
+export function removeSeries(name) {
+  const {settings} = state.project;
+  const lists = ['breakers', 'root_breakers'].map(key => [key, settings[key].filter(x => x !== name)]);
+  if (lists.some(([, left]) => !left.length)) {
+    toast('Это единственная отмеченная серия. Сначала отметьте другую в окне «Подобрать кабели и автоматы…».');
+    return;
+  }
+  change(project => {
+    project.catalog = project.catalog.filter(s => s.name !== name);
+    Object.assign(project.settings, Object.fromEntries(lists));
+    for (const key of ['rcbo', 'switch']) if (settings[key] === name) project.settings[key] = '';
+  });
 }
 
 /** Щит, к которому относится выделение в дереве. */

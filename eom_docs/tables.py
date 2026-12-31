@@ -6,11 +6,12 @@ import math
 import re
 from dataclasses import dataclass
 
+from eom_core import bonding, catalog
 from eom_core.calc import BoardResult, LineResult, Result
 from eom_core.floors import flat_number
 from eom_core.guard import Guard, Verdict
 from eom_core.loads import demand as node_demand
-from eom_core.model import Board, Line, Mode, Phase
+from eom_core.model import Board, Kind, Line, Mode, Phase
 from eom_core.protocol import num
 from eom_core.selection import Device
 from eom_core.tables import table
@@ -239,6 +240,10 @@ def specification(result: Result) -> Table:
     for item in _order(result):
         if result.tree.copies(result.tree.boards[item.board_id]):
             _add_line(result, item, found)
+    _add_bonds(result, found)
+    for own in result.project.marks:
+        if own.spec:
+            found.add(DEVICES, own.spec, own.spec_mark, "шт.", 1, "вставлено на схему")
     for extra in result.project.extras:
         found.add(extra.group, extra.name, extra.mark, extra.unit, extra.qty, extra.note, extra.code, extra.maker)
     rows: list[tuple[Cell, ...]] = []
@@ -264,6 +269,19 @@ def specification(result: Result) -> Table:
     return Table("spec", "Спецификация оборудования, изделий и материалов", columns, tuple(rows), note)
 
 
+def _add_bonds(result: Result, found: _Collector) -> None:
+    bonds = result.project.bonds
+    size = bonding.calculate(result)
+    if any(b.kind == "main" for b in bonds):
+        found.add(MATERIALS, f"Главная заземляющая шина, не менее {num(size.pe_mm2)} мм² меди", "ГЗШ", "шт.", 1, "")
+    if any(b.kind == "local" for b in bonds):
+        flats = sum(x.load.qty for x in result.tree.leaves(result.tree.root) if x.load.kind is Kind.FLATS)
+        found.add(MATERIALS, "Коробка уравнивания потенциалов", "КУП", "шт.", flats or 1, "по числу квартир, уточнить по планам")
+    for bond in bonds:
+        if bond.length_m:
+            found.add(MATERIALS, f"Проводник уравнивания потенциалов {bonding.conductor(bond, size)}", "", "м", bond.length_m, bond.name)
+
+
 def _natural(item: tuple[tuple[str, ...], object]) -> list[tuple[int, float, str]]:
     """Сечения и номиналы — по величине: 16, 25, 120, а не 120, 16, 25."""
     parts = re.split(r"(\d+(?:,\d+)?)", " ".join(item[0]))
@@ -272,8 +290,7 @@ def _natural(item: tuple[tuple[str, ...], object]) -> list[tuple[int, float, str
 
 def article(device: Device) -> str:
     """Код заказа — только для серий, у которых правило обозначения известно."""
-    pattern = table("devices")["articles"].get(device.series)
-    return str(pattern).format(poles=device.poles, rated=device.rated_a, curve=device.curve) if pattern else ""
+    return catalog.order_code(device.code, device.poles, device.rated_a, device.curve)
 
 
 def _add_line(result: Result, item: LineResult, found: _Collector) -> None:
@@ -282,7 +299,7 @@ def _add_line(result: Result, item: LineResult, found: _Collector) -> None:
     d, line = item.choice.device, item.line
     same = result.tree.copies(board)
     copies = same * (2 if line.reserved else 1)
-    maker = table("devices")["articles"]["maker"]
+    maker = d.maker
     if d.rcd_ma and not d.rcd_series:
         name = f"Автоматический выключатель дифференциального тока {d.label}, {d.rcd_ma} мА, тип А, {num(d.icu_ka)} кА"
     else:
@@ -290,7 +307,9 @@ def _add_line(result: Result, item: LineResult, found: _Collector) -> None:
     found.add(DEVICES, name, d.series, "шт.", copies, place, article(d), maker)
     if d.rcd_series:
         poles = 4 if d.poles == 3 else 2
-        found.add(DEVICES, f"Выключатель дифференциального тока {poles}P, {d.rcd_ma} мА, тип А", d.rcd_series, "шт.", same, place, "", maker)
+        found.add(
+            DEVICES, f"Выключатель дифференциального тока {poles}P, {d.rcd_ma} мА, тип А", d.rcd_series, "шт.", same, place, "", catalog.builtin()[0].maker
+        )
     if d.arc:
         found.add(DEVICES, f"Устройство защиты от дугового пробоя, {d.rated_a} А", "УЗДП", "шт.", same, place)
     if line.id in result.tree.fire_trips:
@@ -388,7 +407,7 @@ def _add_boards(result: Result, found: _Collector) -> None:
         kind = "Панель питания электрооборудования СПЗ" if board.role == "fire" else "Щит распределительный"
         body = f", {board.enclosure}" if board.enclosure else ""
         found.add(SHIELDS, f"{kind} {board.name}{body}, модулей не менее {_modules(result, board)}", BY_FORM, "шт.", 1, board.name)
-        _add_switch(item, found, board.name, 1)
+        _add_switch(result, item, found, board.name, 1)
         if item.meter:
             found.add(METERS, f"Счётчик {'трёхфазный' if item.phase is Phase.ABC else 'однофазный'}, {item.meter}", "по ТУ", "шт.", 1, board.name)
             _add_transformers(item.meter, found, board.name)
@@ -398,13 +417,17 @@ def _add_boards(result: Result, found: _Collector) -> None:
         if count := result.tree.copies(board) if result.tree.users(board) else 0:
             text = f"Щит квартирный {board.name}, модулей не менее {_modules(result, board)}"
             found.add(SHIELDS, text, board.enclosure, "шт.", count, "квартиры")
-            _add_switch(result.boards[board.id], found, board.name, count)
+            _add_switch(result, result.boards[board.id], found, board.name, count)
 
 
-def _add_switch(item: BoardResult, found: _Collector, place: str, count: int) -> None:
+def _add_switch(result: Result, item: BoardResult, found: _Collector, place: str, count: int) -> None:
     poles = "3P" if item.phase is Phase.ABC else "2P"
     series, amps = item.switch.rsplit(" ", 2)[0], item.switch.rsplit(" ", 2)[1]
-    found.add(DEVICES, f"Выключатель нагрузки {poles}, {amps} А", series, "шт.", count, place, "", table("devices")["articles"]["maker"])
+    found.add(DEVICES, f"Выключатель нагрузки {poles}, {amps} А", series, "шт.", count, place, "", _maker(result, series))
+
+
+def _maker(result: Result, name: str) -> str:
+    return next((s.maker for s in catalog.of(result.project) if s.name == name), "")
 
 
 def _add_root(result: Result, board: Board, found: _Collector) -> None:
@@ -412,7 +435,16 @@ def _add_root(result: Result, board: Board, found: _Collector) -> None:
     two = len(result.inputs) > 1
     found.add(SHIELDS, f"Вводно-распределительное устройство {board.name}{body}, вводов: {len(result.inputs)}", BY_FORM, "шт.", 1, board.name)
     for entry in result.inputs:
-        found.add(DEVICES, f"Выключатель автоматический вводной, {entry.breaker}", entry.breaker.split()[0], "шт.", 1, board.name)
+        found.add(
+            DEVICES,
+            f"Выключатель автоматический вводной, {entry.breaker}",
+            entry.device.series,
+            "шт.",
+            1,
+            board.name,
+            article(entry.device),
+            entry.device.maker,
+        )
         found.add(DEVICES, f"{'Переключатель вводов' if two else 'Выключатель нагрузки вводной'} {entry.switch_a} А", BY_FORM, "шт.", 1, board.name)
         found.add(DEVICES, "УЗИП класса I+II, 3P+N, с предохранителями", BY_FORM, "компл.", 1, board.name)
         found.add(METERS, f"Счётчик трёхфазный, {entry.transformer}", "по ТУ", "шт.", 1, board.name)
@@ -440,7 +472,7 @@ def _add_floor_boards(board: Board, found: _Collector) -> None:
             own * count,
             place,
             "",
-            table("devices")["articles"]["maker"],
+            catalog.builtin()[0].maker,
         )
         meter = "Счётчик трёхфазный прямого включения, 3×230/400 В, 5(80) А" if three else "Счётчик однофазный 230 В, 5(80) А"
         found.add(METERS, meter, "по ТУ", "шт.", own * count, place)

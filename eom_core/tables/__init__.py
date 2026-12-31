@@ -9,12 +9,13 @@ from functools import cache
 from importlib.resources import files
 from typing import Any
 
-NAMES = ("loads_sp256", "cables_50571", "cables_22483", "devices", "busbars")
+NAMES = ("loads_sp256", "cables_50571", "cables_22483", "devices", "busbars", "bonding")
+LISTS = ("symbols",)  # не нормы: сверять с документом нечего
 
 
 @cache
 def table(name: str) -> dict[str, Any]:
-    if name not in NAMES:
+    if name not in (*NAMES, *LISTS):
         raise KeyError(name)
     data: dict[str, Any] = json.loads(files(__package__).joinpath(f"{name}.json").read_text(encoding="utf-8"))
     return data

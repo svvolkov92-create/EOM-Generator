@@ -20,6 +20,8 @@ export const BUILDS = {multi: 'многожильный кабель', single: '
 export const CONTROLS = {'': 'без управления', photo: 'фотореле', sensor: 'датчик движения', contactor: 'контактор'};
 export const ROLES = {board: 'обычный щит', fire: 'панель ПЭСПЗ'};
 export const BURN = {backup: 'по питающему автомату', own: 'по своему автомату'};
+export const SERIES = {modular: 'модульный автомат', moulded: 'силовой автомат', rcbo: 'дифавтомат', switch: 'выключатель нагрузки'};
+export const BONDS = {ground: 'заземлитель', main: 'основная система', local: 'ванная, дополнительная'};
 export const PHASES = [
   ['ABC', 'ABC'],
   ['A', 'A'],

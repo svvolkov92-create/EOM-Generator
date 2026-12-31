@@ -5,7 +5,7 @@ from __future__ import annotations
 from xml.sax.saxutils import escape, quoteattr
 
 from .sheet import Circle, Insert, Label, Segment, Sheet
-from .symbols import SYMBOLS
+from .symbols import placed
 
 FONT = "ISOCPEUR, 'Arial Narrow', Arial, sans-serif"
 ANCHORS = {"left": "start", "middle": "middle", "right": "end"}
@@ -26,9 +26,17 @@ def render(sheet: Sheet) -> str:
     )
 
 
+def icon(item: Insert, size: float, title: str) -> str:
+    """Одно обозначение квадратом: для палитры вставки."""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size:g} {size:g}" role="img" aria-label={quoteattr(title)}>'
+        f'<g stroke="#111" fill="none" stroke-linecap="round" font-family="{FONT}">{_item(item, 0, 0, size)}</g></svg>'
+    )
+
+
 def _item(item: Segment | Circle | Label | Insert, dx: float, dy: float, height: float) -> str:
     if isinstance(item, Insert):
-        return "".join(_item(part, dx + item.x, dy + item.y, height) for part in SYMBOLS[item.symbol])
+        return "".join(_item(part, dx, dy, height) for part in placed(item))
     if isinstance(item, Segment):
         dash = ' stroke-dasharray="4 2"' if item.dashed else ""
         return f'<path d="M{item.x1 + dx:.2f} {height - item.y1 - dy:.2f}L{item.x2 + dx:.2f} {height - item.y2 - dy:.2f}" stroke-width="{item.width:g}"{dash}/>'

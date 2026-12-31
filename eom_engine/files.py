@@ -151,6 +151,26 @@ FIELDS = {
     "position": "позиция",
     "note": "примечание",
     "reason": "причина",
+    "text": "надпись",
+    "height": "высота надписи",
+    "symbol": "обозначение",
+    "x": "место по горизонтали",
+    "y": "место по вертикали",
+    "x2": "размер по горизонтали",
+    "y2": "размер по вертикали",
+    "spec": "наименование для спецификации",
+    "spec_mark": "марка для спецификации",
+    "conductor": "проводник",
+    "supply_pe_mm2": "PE вводного кабеля",
+    "maker": "изготовитель",
+    "mark": "тип, марка",
+    "code": "код",
+    "rated": "номиналы",
+    "curves": "характеристики",
+    "icu_ka": "отключающая способность",
+    "trip_low": "мгновенно от",
+    "trip_high": "мгновенно до",
+    "source": "источник",
 }
 REASONS = {
     "missing": "не заполнено",
@@ -174,6 +194,17 @@ REASONS = {
 }
 
 
+LISTS = {
+    "boards": "щит",
+    "lines": "линия",
+    "floors": "щит",
+    "extras": "позиция спецификации",
+    "bonds": "часть уравнивания потенциалов",
+    "catalog": "серия",
+    "marks": "элемент на схеме",
+}
+
+
 def describe(error: ValidationError, data: Any = None) -> str:
     """Первая ошибка словами: у какого щита, в какой линии, какое поле и что с ним не так."""
     first = error.errors(include_url=False, include_input=False)[0]
@@ -182,7 +213,7 @@ def describe(error: ValidationError, data: Any = None) -> str:
     message = reason.format(**limits) if reason else str(first["msg"]).removeprefix("Value error, ")
     path = [x for x in first["loc"] if x not in ("known", "transformer")]
     where = _place(path, data)
-    names = [str(x) for x in path if isinstance(x, str) and x not in ("boards", "lines", "load", "route", "fixed", "info", "settings", "source")]
+    names = [str(x) for x in path if isinstance(x, str) and x not in ("boards", "lines", "load", "route", "fixed", "info", "settings", *LISTS)]
     if names and names[-1] not in ("boards", "lines"):
         where.append(FIELDS.get(names[-1], names[-1]))
     return f"{', '.join(where)}: {message}" if where else message
@@ -197,12 +228,12 @@ def _place(path: list[Any], data: Any) -> list[str]:
             node = node[key]
         except (KeyError, IndexError, TypeError):
             node = None
-        if isinstance(following, int) and key in ("boards", "lines", "floors"):
+        if isinstance(following, int) and key in LISTS:
             try:
                 name = str(node[following]["name"]).strip()
             except (KeyError, IndexError, TypeError):
                 name = ""
-            found.append(name or f"{'щит' if key != 'lines' else 'линия'} {following + 1}")
+            found.append(name or f"{LISTS[key]} {following + 1}")
     return found
 
 

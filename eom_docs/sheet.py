@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -60,13 +61,14 @@ class Insert:
     y: float
     element_id: str = ""
     attributes: tuple[tuple[str, str], ...] = ()
+    turn: int = 0  # поворот против часовой стрелки, градусы
 
 
 @dataclass(frozen=True, slots=True)
 class Hit:
     """Область щелчка на экране."""
 
-    kind: Literal["line", "board", "cell", "section"]
+    kind: Literal["line", "board", "cell", "section", "mark"]
     element_id: str
     x: float
     y: float
@@ -108,6 +110,26 @@ class Sheet:
 
     def insert(self, symbol: str, x: float, y: float, element_id: str = "", **attributes: str) -> None:
         self.items.append(Insert(symbol, x, y, element_id, tuple(attributes.items())))
+
+
+def extent(items: Iterable[Segment | Circle | Label | Insert]) -> tuple[float, float, float, float]:
+    """Прямоугольник вокруг примитивов. Ширина надписи — примерная: шрифт известен только при выпуске."""
+    xs, ys = [], []
+    for item in items:
+        if isinstance(item, Segment):
+            xs += [item.x1, item.x2]
+            ys += [item.y1, item.y2]
+        elif isinstance(item, Circle):
+            xs += [item.x - item.r, item.x + item.r]
+            ys += [item.y - item.r, item.y + item.r]
+        elif isinstance(item, Label):
+            long = len(item.text) * item.height * 0.72
+            start = {"left": 0.0, "middle": -long / 2, "right": -long}[item.anchor]
+            along, across = (ys, xs) if item.vertical else (xs, ys)
+            origin, level = (item.y, item.x) if item.vertical else (item.x, item.y)
+            along += [origin + start, origin + start + long]
+            across += [level - item.height, level] if item.vertical else [level, level + item.height]
+    return min(xs), min(ys), max(xs), max(ys)
 
 
 def smallest_format(width: float, height: float, names: tuple[str, ...]) -> str | None:

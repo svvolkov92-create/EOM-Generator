@@ -135,7 +135,7 @@ def test_first_version_file_and_recovery_copy_open(engine, tmp_path):
     path = tmp_path / "старый.eom"
     path.write_text(json.dumps(OLD), encoding="utf-8")
     opened = call(engine, "open", path=str(path))["result"]
-    assert opened["schema_version"] == 3
+    assert opened["schema_version"] == 4
     assert opened["boards"][0]["lines"][0]["route"][0]["way"] == "wall"
     assert call(engine, "restore", project=OLD)["result"] == opened
 

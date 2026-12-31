@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from . import catalog
 from .tables import table
 
 MAX_BOARDS = 500
@@ -307,17 +308,35 @@ class CableChoice(Strict):
         return self
 
 
-def _known_series(name: str) -> str:
-    if name not in _all_series():
-        raise ValueError("такой серии автоматов нет в каталоге")
-    return name
-
-
 def _all_series() -> list[str]:
-    return [b["series"] for b in table("devices")["breakers"] if not b.get("magnetic")]
+    return [s.name for s in catalog.builtin() if s.kind in catalog.BREAKERS and not s.magnetic]
 
 
-Series = Annotated[str, AfterValidator(_known_series)]
+class OwnSeries(Strict):
+    """Серия аппаратов из каталога, который отдел загрузил из Excel."""
+
+    name: Name
+    maker: Name
+    kind: Literal["modular", "moulded", "rcbo", "switch"]
+    rated: list[Annotated[int, Field(ge=1, le=6300)]] = Field(min_length=1, max_length=40)
+    curves: list[Literal["B", "C", "D"]] = Field(default_factory=list, max_length=3)
+    icu_ka: float = Field(0, ge=0, le=200, description="Отключающая способность, кА")
+    trip_low: float | None = Field(None, gt=1, le=30, description="Мгновенный расцепитель не сработает до, ×Iн")
+    trip_high: float | None = Field(None, gt=1, le=40, description="Мгновенный расцепитель сработает с, ×Iн")
+    code: Text = Field("", description="Правило кода заказа: {полюса}, {номинал}, {номинал3}, {хар}")
+    source: Text = Field("", description="Документ изготовителя и страница")
+
+    @model_validator(mode="after")
+    def _check(self) -> OwnSeries:
+        if len(set(self.rated)) != len(self.rated):
+            raise ValueError("номиналы повторяются")
+        if self.kind in ("modular", "rcbo") and not self.curves:
+            raise ValueError("у модульного автомата нужна характеристика: B, C или D")
+        if self.kind != "switch" and not self.icu_ka:
+            raise ValueError("не задана отключающая способность")
+        if (self.trip_low is None) != (self.trip_high is None) or (self.trip_low and self.trip_high and self.trip_low >= self.trip_high):
+            raise ValueError("границы расцепителя задаются парой: от меньшей к большей")
+        return self
 
 
 class Settings(Strict):
@@ -336,8 +355,10 @@ class Settings(Strict):
     cable_spare: float = Field(10, ge=0, le=100, description="Запас кабеля, %")
     spare_slots: float = Field(20, ge=0, le=100, description="Резервные места в щитах, %")
     cables: CableChoice = Field(default_factory=CableChoice)
-    breakers: list[Series] = Field(default_factory=_all_series, min_length=1, max_length=20)
-    root_breakers: list[Series] = Field(default_factory=_all_series, min_length=1, max_length=20, description="Серии автоматов в ВРУ")
+    breakers: list[Name] = Field(default_factory=_all_series, min_length=1, max_length=100)
+    root_breakers: list[Name] = Field(default_factory=_all_series, min_length=1, max_length=100, description="Серии автоматов в ВРУ")
+    rcbo: Text = Field("", description="Серия дифавтоматов; пусто — из каталога программы")
+    switch: Text = Field("", description="Серия выключателей нагрузки; пусто — из каталога программы")
     light_mm2: Section = Field(1.5, description="Наименьшее сечение групп освещения, принятое в отделе")
     socket_mm2: Section = Field(2.5, description="Наименьшее сечение розеточных групп, принятое в отделе")
     pipe_step_m: float = Field(0.3, gt=0, le=2, description="Шаг крепления труб")
@@ -372,13 +393,61 @@ class Extra(Strict):
     note: Text = ""
 
 
+Coordinate = Annotated[float, Field(ge=-1200, le=1200)]
+
+
+class Mark(Strict):
+    """Элемент, который инженер вставил на лист сам.
+
+    Координаты в мм. У элемента, привязанного к линии, они отсчитываются от её места на листе:
+    линия сдвинулась — элемент сдвинулся вместе с ней.
+    """
+
+    id: Id
+    sheet: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,60}$")]
+    line_id: Id | None = None
+    kind: Literal["symbol", "text", "line", "box"]
+    x: Coordinate
+    y: Coordinate
+    x2: Coordinate = 0
+    y2: Coordinate = 0
+    symbol: Text = ""
+    turn: Literal[0, 90, 180, 270] = 0
+    text: Text = ""
+    height: float = Field(2.5, ge=1.5, le=20)
+    dashed: bool = False
+    spec: Text = Field("", description="Наименование для спецификации; пусто — в неё не входит")
+    spec_mark: Text = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> Mark:
+        if self.kind == "text" and not self.text:
+            raise ValueError("пустая надпись")
+        if self.kind == "symbol" and self.symbol not in table("symbols")["titles"]:
+            raise ValueError("такого обозначения нет")
+        return self
+
+
+class Bond(Strict):
+    """Часть, которую присоединяют к системе уравнивания потенциалов."""
+
+    name: Name
+    kind: Literal["ground", "main", "local"] = Field("main", description="Заземлитель, основная система, дополнительная система")
+    conductor: Text = Field("", description="Проводник, заданный инженером; пусто — сечение считает программа")
+    length_m: float = Field(0, ge=0, le=5000)
+
+
 class Project(Strict):
-    schema_version: Literal[3] = 3
+    schema_version: Literal[4] = 4
     info: Info = Field(default_factory=Info)
     source: Annotated[Transformer | KnownFault, Field(discriminator="kind")]
     settings: Settings = Field(default_factory=Settings)
     boards: list[Board] = Field(min_length=1, max_length=MAX_BOARDS, description="Первый щит — ВРУ")
     extras: list[Extra] = Field(default_factory=list, max_length=500)
+    catalog: list[OwnSeries] = Field(default_factory=list, max_length=200, description="Серии аппаратов из каталогов отдела")
+    marks: list[Mark] = Field(default_factory=list, max_length=2000, description="Элементы, вставленные на листы вручную")
+    bonds: list[Bond] = Field(default_factory=list, max_length=40, description="Система уравнивания потенциалов")
+    supply_pe_mm2: Section | None = Field(None, description="Сечение PE (PEN) вводного кабеля")
 
     @model_validator(mode="after")
     def _check(self) -> Project:
@@ -401,7 +470,21 @@ class Project(Strict):
         if any(x.panel_id and x.panel_id not in panels for b in self.boards for x in b.lines):
             raise ValueError("квартире назначен щит, которого нет")
         self._check_reachable(boards)
+        self._check_catalog()
+        if len({m.id for m in self.marks}) != len(self.marks):
+            raise ValueError("у элементов на схеме повторяются идентификаторы")
         return self
+
+    def _check_catalog(self) -> None:
+        every = catalog.of(self)
+        if len({s.name for s in every}) != len(every):
+            raise ValueError("серия с таким названием уже есть в каталоге")
+        kinds = {s.name: s.kind for s in every}
+        if any(kinds.get(name) not in catalog.BREAKERS for name in (*self.settings.breakers, *self.settings.root_breakers)):
+            raise ValueError("такой серии автоматов нет в каталоге")
+        for name, kind in ((self.settings.rcbo, "rcbo"), (self.settings.switch, "switch")):
+            if name and kinds.get(name) != kind:
+                raise ValueError("такой серии аппаратов нет в каталоге")
 
     def _check_reachable(self, boards: dict[str, Board]) -> None:
         seen: set[str] = set()

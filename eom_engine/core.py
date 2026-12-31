@@ -12,7 +12,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from eom_core import __version__, guard
+from eom_core import __version__, bonding, guard
+from eom_core import catalog as series
 from eom_core.balance import balance_phases
 from eom_core.calc import BoardResult, LineResult, Result, calculate
 from eom_core.checks import Issue, Level, check
@@ -23,10 +24,11 @@ from eom_core.model import SECTIONS, Project
 from eom_core.protocol import Step
 from eom_core.selection import Condition, Device, Offer, offers
 from eom_core.tables import table
-from eom_docs import album, curves, dxf, pdf, report, svg, tables, xlsx
-from eom_docs.sheet import Sheet
+from eom_docs import album, curves, dxf, marks, pdf, report, svg, tables, xlsx
+from eom_docs.sheet import Insert, Sheet, extent
+from eom_docs.symbols import placed
 
-from . import files, intake
+from . import compare, files, intake, plan, shelf
 
 DOCUMENTS = {
     "dxf": "Схемы.dxf",
@@ -59,6 +61,12 @@ class Engine:
             "export": self.export,
             "import_template": self.import_template,
             "import_loads": self.import_loads,
+            "catalog_template": self.catalog_template,
+            "catalog_load": self.catalog_load,
+            "compare": self.compare,
+            "compare_export": self.compare_export,
+            "plan_template": self.plan_template,
+            "plan_read": self.plan_read,
         }
         self._sheets: dict[str, Sheet] = {}
         self._result: Result | None = None
@@ -93,27 +101,35 @@ class Engine:
     def calculate(self, project: dict[str, Any]) -> dict[str, Any]:
         model = _model(project)
         result = calculate(model)
-        issues = check(result)
-        draft = any(i.level is Level.ERROR for i in issues)
-        sheets = album.build(result, date.today(), draft=draft)
+        sheets = album.drawn(result)
+        issues = [*check(result), *marks.issues(model, sheets)]
+        stray = marks.stray(model, sheets)
+        sheets = album.framed(result, sheets, date.today(), draft=any(i.level is Level.ERROR for i in issues))
         self._sheets, self._result = {s.id: s for s in sheets}, result
         return {
             "boards": {key: _board(x) for key, x in result.boards.items()},
             "lines": {key: _line(x) | _guard(result, x) for key, x in result.lines.items()},
-            "inputs": [{"section": x.section, "breaker": x.breaker, "switch_a": x.switch_a, "meter": x.transformer} | _demand(x.demand) for x in result.inputs],
+            "inputs": [
+                {"section": x.section, "breaker": x.breaker, "switch_a": x.switch_a, "meter": x.transformer, "rated": x.device.rated_a} | _demand(x.demand)
+                for x in result.inputs
+            ],
             "order": [b.id for b in result.tree.ordered],
             "issues": [_issue(i) for i in issues],
             "sheets": [{"id": s.id, "title": s.title, "format": s.format} for s in sheets],
-            "tables": [{"id": t.id, "title": t.title, "columns": t.columns, "rows": t.rows, "note": t.note} for t in tables.build(result)],
+            "tables": [_table(t) for t in tables.build(result)],
+            "bonds": _bonds(result),
+            "stray": [m.id for group in stray for m in group],
         }
 
     def catalog(self) -> dict[str, Any]:
         ways = {k: v for k, v in table("cables_50571")["ways"].items() if isinstance(v, dict)}
         return {
             "brands": table("cables_22483")["brands"],
-            "breakers": [{"series": b["series"], "icu_ka": b["icu_ka"], "rated": b["rated"]} for b in table("devices")["breakers"] if not b.get("magnetic")],
+            "breakers": [{"series": s.name, "icu_ka": s.icu_ka, "rated": s.rated} for s in series.builtin() if s.kind in series.BREAKERS and not s.magnetic],
             "sections": list(SECTIONS),
             "ways": [{"id": key, "title": way["title"], "pipe": way["pipe"]} for key, way in ways.items()],
+            "symbols": [{"id": key, "title": title, "svg": _picture(key, title)} for key, title in table("symbols")["titles"].items()],
+            "usual_bonds": table("bonding")["usual"],
         }
 
     def restore(self, project: dict[str, Any]) -> dict[str, Any]:
@@ -181,7 +197,7 @@ class Engine:
         if not kinds or set(kinds) - DOCUMENTS.keys():
             raise Refusal("Не выбраны документы.")
         result = calculate(model)
-        issues = check(result)
+        issues = [*check(result), *marks.issues(model, album.drawn(result))]
         errors = sum(1 for i in issues if i.level is Level.ERROR)
         if errors and not draft:
             raise Refusal(f"Выпуск закрыт: ошибок проверки — {errors}. Исправьте их или выпустите черновик.")
@@ -191,10 +207,7 @@ class Engine:
 
     def import_template(self, project: dict[str, Any], folder: str) -> dict[str, Any]:
         model = _model(project)
-        target = files.folder(folder) / "Шаблон нагрузок.xlsx"
-        if target.exists():
-            raise Refusal("В этой папке уже есть «Шаблон нагрузок.xlsx». Он мог быть заполнен, поэтому не заменён: выберите другую папку.")
-        return {"path": str(files.replace(target, lambda p: intake.template(model, p)))}
+        return {"path": str(_fresh(folder, "Шаблон нагрузок.xlsx", lambda p: intake.template(model, p)))}
 
     def import_loads(self, project: dict[str, Any], path: str, source: str, create_boards: bool = False, drop_missing: bool = False) -> dict[str, Any]:
         """Сравнение файла с проектом. Проект не меняется: возвращается новый, а решает инженер."""
@@ -204,6 +217,36 @@ class Engine:
         model = _model(project)
         made = intake.plan(model, intake.read(path), name, Path(path).name[:100], date.today(), create_boards=create_boards, drop_missing=drop_missing)
         return {"project": _dump(made.project), "rows": made.rows, "removed": made.removed, "boards": made.boards}
+
+    def catalog_template(self, folder: str) -> dict[str, Any]:
+        return {"path": str(_fresh(folder, "Каталог аппаратов.xlsx", shelf.template))}
+
+    def catalog_load(self, project: dict[str, Any], path: str) -> dict[str, Any]:
+        """Серии из Excel. Проект не меняется: возвращается новый каталог и отчёт по строкам."""
+        made, rows = shelf.load(_model(project), path)
+        return {"catalog": _dump(made)["catalog"], "rows": rows}
+
+    def compare(self, project: dict[str, Any], path: str) -> dict[str, Any]:
+        """Чем открытый проект отличается от сохранённой версии."""
+        found = compare.compare(files.load_project(path), _model(project))
+        return _table(compare.table(found.rows)) | {"sheets": found.sheets}
+
+    def compare_export(self, project: dict[str, Any], path: str, folder: str) -> dict[str, Any]:
+        model = _model(project)
+        found = compare.compare(files.load_project(path), model)
+        target = files.folder(folder) / f"{files.safe_name(model.info.code or model.info.name)} Сравнение версий.xlsx"
+        heading = f"{model.info.code or model.info.name}. Прежняя версия: {Path(path).name[:100]}"
+        return {"path": str(files.replace(target, lambda p: xlsx.write([compare.table(found.rows), compare.sheet_table(found.sheets)], p, heading)))}
+
+    def plan_template(self, project: dict[str, Any], folder: str) -> dict[str, Any]:
+        model = _model(project)
+        return {"path": str(_fresh(folder, "Слои линий.dxf", lambda p: plan.template(model, p)))}
+
+    def plan_read(self, project: dict[str, Any], path: str, unit: str = "", extra_m: float = 0) -> dict[str, Any]:
+        """Длины линий с плана. Проект не меняется: инженер сначала смотрит, что получилось."""
+        if isinstance(extra_m, bool) or not isinstance(extra_m, int | float) or not 0 <= extra_m <= 100:
+            raise Refusal("Добавка к длине — от 0 до 100 м.")
+        return plan.read(_model(project), path, unit, extra_m)
 
     def _write(self, kind: str, result: Result, issues: list[Issue], path: Path, draft: bool) -> Path:
         today = date.today()
@@ -233,12 +276,39 @@ def _pdf(result: Result, sheets: list[Sheet], title: str, path: Path) -> None:
         raise Refusal("PDF не записан: в системе нет шрифта с кириллицей. Установите ISOCPEUR или Arial.") from exc
 
 
+def _fresh(folder: str, name: str, write: Callable[[Path], None]) -> Path:
+    """Шаблон не записывается поверх прежнего: тот мог быть уже заполнен."""
+    target = files.folder(folder) / name
+    if target.exists():
+        raise Refusal(f"В этой папке уже есть «{name}». Он мог быть заполнен, поэтому не заменён: выберите другую папку.")
+    return files.replace(target, write)
+
+
 def _model(data: object) -> Project:
     return Project.model_validate(migrate(data))
 
 
 def _dump(project: Project) -> dict[str, Any]:
     return project.model_dump(mode="json")
+
+
+def _table(t: tables.Table) -> dict[str, Any]:
+    return {"id": t.id, "title": t.title, "columns": t.columns, "rows": t.rows, "note": t.note}
+
+
+def _bonds(result: Result) -> dict[str, Any]:
+    found = bonding.calculate(result)
+    return {
+        "pe_mm2": found.pe_mm2,
+        "assumed": found.assumed,
+        "conductors": [bonding.conductor(b.model_copy(update={"conductor": ""}), found) for b in result.project.bonds],
+    }
+
+
+def _picture(symbol: str, title: str) -> str:
+    """Обозначение для палитры: квадрат 28 мм с блоком посередине."""
+    x1, y1, x2, y2 = extent(placed(Insert(symbol, 0, 0)))
+    return svg.icon(Insert(symbol, 14 - (x1 + x2) / 2, 14 - (y1 + y2) / 2), 28, title)
 
 
 def _offer(offer: Offer) -> dict[str, Any]:
@@ -336,6 +406,7 @@ def _guard(result: Result, item: LineResult) -> dict[str, Any]:
 
 def _issue(issue: Issue) -> dict[str, Any]:
     return {
+        "code": issue.code,
         "level": issue.level,
         "title": issue.title,
         "detail": issue.detail,

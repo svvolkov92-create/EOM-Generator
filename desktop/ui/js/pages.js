@@ -2,8 +2,10 @@
 import {selectedBoard} from './actions.js';
 import {h, options} from './dom.js';
 import {routeText} from './editor.js';
+import {COLUMNS} from './cells.js';
+import {comparisonIsOld, seriesText} from './exchange.js';
 import {below, boardOf, errors, feeders, lengthOf, lineOf, pathTo, root, state} from './state.js';
-import {BURN, KINDS, MODES, num, PHASES, ROLES, typed} from './words.js';
+import {BONDS, BURN, KINDS, MODES, num, PHASES, ROLES, typed} from './words.js';
 
 const input = (path, value, props = {}) =>
   h('input', {class: 'inp', value: typed(value), data: {key: path, path, kind: 'number'}, inputmode: 'decimal', ...props});
@@ -245,6 +247,12 @@ function board() {
       b.lines.length ? b.lines.map((line, i) => lineRow(line, i, r)) : h('tr', {}, h('td', {colSpan: 15}, 'Линий пока нет.')),
       {},
     ),
+    !inFloor &&
+      h(
+        'p',
+        {class: 'note'},
+        `Блок ячеек из Excel вставляется в таблицу по Ctrl+V. Порядок граф: ${COLUMNS.join(', ')}. Ctrl+D — повторить значение сверху.`,
+      ),
     inFloor && floorTable(b),
   ];
 }
@@ -360,7 +368,10 @@ function floorTable(b) {
   );
 }
 
+const percent = (current, rated) => `${num((100 * current) / rated, 0)} %`;
+
 function summary(b, r) {
+  const feeder = state.result.lines[feeders().get(b.id)?.line.id];
   const value = (title, text) => h('span', {}, `${title} `, h('b', {}, text));
   const top = Math.max(...Object.values(r.worst.phases), 0.001);
   const phases =
@@ -378,7 +389,10 @@ function summary(b, r) {
     value('Расчётная', `${num(r.worst.p)} кВт`),
     value('cos φ', num(r.worst.cos)),
     value('Ток', `${num(r.worst.current, 1)} А`),
-    b === root() ? state.result.inputs.map(i => value(`Ввод ${i.section}`, i.breaker)) : value('На вводе', r.switch),
+    b === root()
+      ? state.result.inputs.map(i => value(`Ввод ${i.section}`, `${i.breaker}, загрузка ${percent(i.current, i.rated)}`))
+      : value('На вводе', r.switch),
+    feeder && value('Загрузка автомата линии', percent(r.worst.current, feeder.rated)),
     h('span', {class: 'phs'}, phases),
   );
 }
@@ -601,9 +615,191 @@ function project() {
         field(
           'Для новых проектов',
           h('button', {class: 'btn sm', data: {act: 'saveOffice'}}, 'Сохранить как настройки отдела'),
-          'Вместе с марками, сериями, организацией и подписями. Хранятся на этом компьютере.',
+          'Вместе с марками, сериями, каталогом, организацией и подписями. Хранятся на этом компьютере.',
         ),
       ),
+    ),
+    ownCatalog(),
+  ];
+}
+
+/** Серии других изготовителей, загруженные из Excel. */
+function ownCatalog() {
+  const {catalog} = state.project;
+  return h(
+    'div',
+    {class: 'card below'},
+    h('h2', {}, 'Каталог аппаратов отдела'),
+    catalog.length > 0 &&
+      h(
+        'table',
+        {class: 'ro wide'},
+        h(
+          'thead',
+          {},
+          h(
+            'tr',
+            {},
+            ['Серия', 'Изготовитель', 'Что это', 'Источник', ''].map(t => h('th', {}, t)),
+          ),
+        ),
+        h(
+          'tbody',
+          {},
+          catalog.map(s =>
+            h(
+              'tr',
+              {},
+              h('td', {}, s.name),
+              h('td', {}, s.maker),
+              h('td', {class: 'w'}, seriesText(s)),
+              h('td', {class: s.source ? 'w' : 'w bad'}, s.source || 'не указан'),
+              h(
+                'td',
+                {class: 'n'},
+                h('button', {class: 'ic', data: {removeSeries: s.name}, title: 'Убрать серию', 'aria-label': `Убрать ${s.name}`}, '✕'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    h(
+      'p',
+      {class: 'note in'},
+      'В программе есть серии IEK. Аппараты других изготовителей загружаются из Excel: заполните шаблон по каталогу завода.',
+    ),
+    h(
+      'div',
+      {class: 'da'},
+      h('button', {class: 'btn sm', data: {act: 'catalogTemplate'}}, 'Записать шаблон…'),
+      h('button', {class: 'btn sm', data: {act: 'loadCatalog'}}, 'Загрузить из Excel…'),
+    ),
+  );
+}
+
+// --- уравнивание потенциалов ----------------------------------------------------------------------------------------
+
+function bonds() {
+  const {bonds: list, supply_pe_mm2: own} = state.project;
+  const found = state.result?.bonds;
+  const cell = (i, name, value, title, props = {}) => {
+    const path = `bonds.${i}.${name}`;
+    return h('input', {class: 'inp', value: typed(value), 'aria-label': title, data: {key: path, path, kind: 'text'}, ...props});
+  };
+  const rows = list.map((b, i) =>
+    h(
+      'tr',
+      {},
+      h('td', {class: 'n'}, i + 1),
+      h('td', {}, cell(i, 'name', b.name, 'Что присоединяется', {class: 'inp nm'})),
+      h(
+        'td',
+        {},
+        h(
+          'select',
+          {class: 'inp kd', 'aria-label': 'Система', data: {key: `bonds.${i}.kind`, path: `bonds.${i}.kind`, kind: 'choice'}},
+          options(Object.entries(BONDS), b.kind),
+        ),
+      ),
+      h('td', {}, cell(i, 'conductor', b.conductor, 'Проводник', {class: 'inp nm', placeholder: found?.conductors[i] ?? ''})),
+      h(
+        'td',
+        {class: 'n'},
+        cell(i, 'length_m', b.length_m, 'Длина, м', {
+          class: 'inp n',
+          inputmode: 'decimal',
+          data: {key: `bonds.${i}.length_m`, path: `bonds.${i}.length_m`, kind: 'number'},
+        }),
+      ),
+      h('td', {}, h('button', {class: 'ic', data: {removeBond: i}, title: 'Удалить строку', 'aria-label': 'Удалить строку'}, '✕')),
+    ),
+  );
+  const section = h(
+    'select',
+    {class: 'inp', 'aria-label': 'PE вводного кабеля', data: {key: 'supply', path: 'supply_pe_mm2', kind: 'size'}},
+    options([['', 'не задано'], ...state.catalog.sections.map(x => [x, num(x)])], own),
+  );
+  return [
+    heading(
+      'Уравнивание потенциалов',
+      null,
+      h('button', {class: 'btn sm', data: {act: 'usualBonds'}}, 'Обычный набор для жилого дома'),
+      h('button', {class: 'btn sm pri', data: {act: 'addBond'}}, 'Добавить строку'),
+    ),
+    h(
+      'div',
+      {class: 'sum traits'},
+      h('label', {class: 'tr1'}, 'PE вводного кабеля, мм²', section),
+      found &&
+        h(
+          'span',
+          {},
+          'Наибольший PE ',
+          h('b', {}, `${num(found.pe_mm2)} мм²`),
+          found.assumed ? ' — допущение: взят по отходящим линиям' : '',
+        ),
+    ),
+    table(
+      [['№', 1], ['Что присоединяется'], ['Система'], ['Проводник'], ['Длина, м', 1], ['']],
+      rows.length ? rows : h('tr', {}, h('td', {colSpan: 6}, 'Пусто: листов с этой схемой в комплекте не будет.')),
+      {},
+    ),
+    h(
+      'p',
+      {class: 'note'},
+      'Проводник пустой — сечение считает программа: половина наибольшего PE, от 6 до 25 мм² меди; в ванной 4 мм². Длина нужна только для спецификации.',
+    ),
+  ];
+}
+
+// --- сравнение версий -----------------------------------------------------------------------------------------------
+
+function comparison() {
+  const found = state.compare;
+  const pick = h('button', {class: 'btn sm pri', data: {act: 'openCompareFile'}}, found ? 'Другой файл…' : 'Выбрать прежний файл…');
+  if (!found) {
+    return [
+      heading('Сравнение версий', null, pick),
+      h(
+        'p',
+        {class: 'note'},
+        'Выберите сохранённый раньше файл .eom. Программа покажет, что изменилось с тех пор и какие листы перевыпустить.',
+      ),
+    ];
+  }
+  const file = found.path.split(/[\\/]/).at(-1);
+  return [
+    heading(
+      'Сравнение версий',
+      `Прежняя версия: ${file}`,
+      comparisonIsOld() && h('button', {class: 'btn sm', data: {act: 'compareAgain'}}, 'Обновить'),
+      h('button', {class: 'btn sm', data: {act: 'saveComparison'}}, 'Записать в Excel…'),
+      pick,
+    ),
+    comparisonIsOld() && h('p', {class: 'note bad'}, 'После сравнения проект изменился. Нажмите «Обновить».'),
+    h(
+      'div',
+      {class: 'sum'},
+      h('span', {}, 'Изменений ', h('b', {}, found.rows.length)),
+      h('span', {}, 'Листов к перевыпуску ', h('b', {}, found.sheets.length)),
+    ),
+    found.sheets.length > 0 &&
+      table(
+        [['Лист', 1], ['Наименование'], ['Что с ним']],
+        found.sheets.map(s => h('tr', {}, h('td', {class: 'n'}, s.number ?? '—'), h('td', {class: 'w'}, s.title), h('td', {}, s.kind))),
+      ),
+    table(
+      found.columns.map(c => [c]),
+      found.rows.length
+        ? found.rows.map(r =>
+            h(
+              'tr',
+              {},
+              r.map(v => h('td', {class: 'w'}, v)),
+            ),
+          )
+        : h('tr', {}, h('td', {colSpan: 5}, 'Различий нет.')),
+      {class: 'ro wide'},
     ),
   ];
 }
@@ -725,6 +921,7 @@ function checks() {
           h('span', {class: `lvl ${i.level === 'error' ? 'e' : 'w'}`}, i.level === 'error' ? 'Ошибка' : 'Внимание'),
           h('div', {}, h('b', {}, i.title), where(i) && ` · ${where(i)}`, h('p', {}, i.detail, i.norm && ` ${i.norm}.`)),
           i.board && h('button', {class: 'btn sm', data: {goto: i.board, line: i.line}}, 'Показать'),
+          i.code === 'marks' && h('button', {class: 'btn sm', data: {act: 'removeStray'}}, 'Удалить элементы'),
         ),
       ),
       !issues.length && h('div', {class: 'chk'}, h('span', {class: 'lvl o'}, 'Чисто'), h('div', {}, 'Замечаний нет.')),
@@ -747,11 +944,11 @@ function faultsSummary() {
   );
 }
 
-function report(id) {
+function report(id, ...buttons) {
   const t = state.result.tables.find(x => x.id === id);
   const right = t.columns.map((_, i) => t.rows.some(r => typeof r[i] === 'number'));
   return [
-    heading(t.title, t.note),
+    heading(t.title, t.note, ...buttons),
     table(
       t.columns.map((c, i) => [c, right[i]]),
       t.rows.map(r =>
@@ -840,7 +1037,7 @@ function release() {
   ];
 }
 
-export const WITH_SHEET = new Set(['tree', 'board']);
+export const WITH_SHEET = new Set(['tree', 'board', 'bonds']);
 const NEEDS_RESULT = new Set(['loads', 'faults', 'selectivity', 'checks', 'journal', 'spec', 'release']);
 const PAGES = {
   tree,
@@ -849,9 +1046,11 @@ const PAGES = {
   loads,
   checks,
   release,
+  bonds,
+  compare: comparison,
   faults: () => [faultsSummary(), report('faults')],
   selectivity: () => report('selectivity'),
-  journal: () => report('journal'),
+  journal: () => report('journal', h('button', {class: 'btn sm', data: {act: 'planLengths'}}, 'Длины линий с плана…')),
   spec: () => report('spec'),
 };
 

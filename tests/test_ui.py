@@ -391,3 +391,207 @@ def test_selectivity_is_explained_and_shown_on_curves(page):
     page.locator("#nav button[data-page=checks]").click()
     page.wait_for_function("() => !document.querySelector('#page').textContent.includes('ВРУQF')")
     page.wait_for_function("() => !document.querySelector('#page').textContent.includes('Помогает «Подбирать')")
+
+
+# --- 0.5 -------------------------------------------------------------------------------------------------------------
+
+
+def insert(page, title):
+    page.locator("#insert").click()
+    page.locator(".palette button", has_text=title).first.click()
+
+
+def marks(page):
+    return page.locator("#view .hit[data-kind=mark]")
+
+
+def test_symbol_is_inserted_moved_named_and_removed(page):
+    open_board(page, "ЩО")
+    first = lines_of(page, "ЩО")[0]
+    insert(page, "Трансформатор тока")
+    page.locator(f"#view .hit[data-kind=line][data-id='{first}']").click(position={"x": 12, "y": 60}, force=True)
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=mark]').length === 1")
+    assert "Привязан к линии" in page.inner_text("#side")
+    page.get_by_label("Наименование").fill("Трансформатор тока 50/5")
+    before = page.get_by_label("X", exact=True).input_value()
+    box = marks(page).bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 60, box["y"] + 40, steps=4)
+    page.mouse.up()
+    page.wait_for_function("x => document.querySelector('#side [aria-label=X]').value !== x", arg=before)
+    page.locator("#nav button[data-page=spec]").click()
+    page.wait_for_function("() => document.querySelector('#page').textContent.includes('Трансформатор тока 50/5')")
+    open_board(page, "ЩО")
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=mark]').length === 1")
+    marks(page).click()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Delete")
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=mark]').length === 0")
+    page.keyboard.press("Control+z")
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=mark]').length === 1")
+
+
+def test_frame_is_drawn_with_the_mouse_and_escape_cancels(page):
+    insert(page, "Рамка пунктиром")
+    page.keyboard.press("Escape")
+    assert page.locator("#view.placing").count() == 0
+    insert(page, "Рамка пунктиром")
+    box = page.locator("#view svg").bounding_box()
+    page.mouse.move(box["x"] + 200, box["y"] + 60)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 320, box["y"] + 120, steps=4)
+    page.mouse.up()
+    page.wait_for_function("() => document.querySelectorAll('#view .hit[data-kind=mark]').length === 1")
+    assert page.get_by_label("Пунктир").is_checked()
+    size = [int(page.get_by_label(name).input_value()) for name in ("Начало, X", "Конец, X", "Начало, Y", "Конец, Y")]
+    assert size[1] > size[0]
+    assert size[3] < size[2]
+
+
+def test_mark_disappears_with_its_line(page):
+    open_board(page, "ЩО")
+    first = lines_of(page, "ЩО")[0]
+    insert(page, "Надпись")
+    page.locator(f"#view .hit[data-kind=line][data-id='{first}']").click(position={"x": 12, "y": 60}, force=True)
+    page.wait_for_function("() => document.activeElement?.getAttribute('aria-label') === 'Надпись'")
+    page.keyboard.type("Щит 2")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('Щит 2')")
+    page.locator("#page tr[data-pick]").nth(0).get_by_label("Удалить линию").click()
+    page.wait_for_function("() => !document.querySelector('#view').textContent.includes('Щит 2')")
+
+
+def paste(node, text):
+    node.evaluate(
+        """(node, text) => {
+            node.focus?.();
+            const data = new DataTransfer();
+            data.setData('text/plain', text);
+            node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+        }""",
+        text,
+    )
+
+
+def values(page, label):
+    return page.locator("#page tr[data-pick]").get_by_label(label, exact=True).evaluate_all("x => x.map(e => e.value)")
+
+
+def test_block_of_cells_from_excel_is_pasted_from_the_cursor(page):
+    open_board(page, "ЩО")
+    count = page.locator("#page tr[data-pick]").count()
+    last = page.locator("#page tr[data-pick]").nth(count - 1)
+    paste(last.get_by_label("Потребитель"), "Первая\tРозетки\t3\t0,2\tВ\t12,5\nВторая\tнасос, вентилятор\t1\t1,5\tАВС\t30\r\n")
+    toasted(page, "Вставлено строк: 2, из них новых линий: 1")
+    page.wait_for_function("n => document.querySelectorAll('#page tr[data-pick]').length === n", arg=count + 1)
+    assert values(page, "Потребитель")[-2:] == ["Первая", "Вторая"]
+    assert values(page, "Вид нагрузки")[-2:] == ["socket", "motor"]
+    assert values(page, "Длина, м")[-2:] == ["12,5", "30"]
+    assert values(page, "Фаза")[-2:] == ["B", "ABC"]
+    page.keyboard.press("Control+z")
+    page.wait_for_function("n => document.querySelectorAll('#page tr[data-pick]').length === n", arg=count)
+
+
+def test_bad_block_changes_nothing_and_single_value_is_ordinary_text(page):
+    open_board(page, "ЩО")
+    before = values(page, "Длина, м")
+    field = page.locator("#page tr[data-pick]").nth(0).get_by_label("Длина, м")
+    paste(field, "10\nмного\n")
+    toasted(page, "Ничего не вставлено: строка 2, «Длина, м»: «много» — не число")
+    assert values(page, "Длина, м") == before
+    paste(page.locator("body"), "Новая\tРозетки\t2\t0,1")
+    toasted(page, "из них новых линий: 1")
+
+
+def test_value_is_repeated_from_above(page):
+    open_board(page, "ЩО")
+    page.locator("#page tr[data-pick]").nth(1).get_by_label("Длина, м").click()
+    page.keyboard.press("Control+d")
+    page.wait_for_function("() => { const v = [...document.querySelectorAll('#page [aria-label=\"Длина, м\"]')].map(x => x.value); return v[0] === v[1]; }")
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Длина, м"
+
+
+def test_search_finds_boards_and_lines(page):
+    page.get_by_label("Найти щит или линию").fill("итп")
+    page.wait_for_selector("#nav button[data-goto]")
+    page.locator("#nav button[data-goto]").first.click()
+    page.wait_for_function("() => document.querySelector('.name')?.value === 'ЩС-ИТП'")
+    page.get_by_label("Найти щит или линию").fill("нетакого")
+    page.wait_for_selector("#nav .none")
+    page.get_by_label("Найти щит или линию").fill("")
+    page.wait_for_selector("#nav [data-drop]")
+
+
+def test_bonding_page(page):
+    page.locator("#nav button[data-page=bonds]").click()
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('ГЗШ')")
+    rows = page.locator("#page tbody tr").count()
+    page.get_by_text("Обычный набор для жилого дома").click()
+    toasted(page, "уже в таблице")
+    page.get_by_text("Добавить строку").click()
+    page.wait_for_function("n => document.querySelectorAll('#page tbody tr').length === n", arg=rows + 1)
+    page.get_by_label("PE вводного кабеля").select_option("16")
+    page.wait_for_function("() => document.querySelector('#view').textContent.includes('1×10')")
+    for _ in range(rows + 1):
+        page.get_by_label("Удалить строку").first.click()
+    page.wait_for_function("() => !document.querySelector('#view svg') && document.querySelector('#insert').disabled")
+
+
+def give_path(page, path):
+    page.get_by_label("олный путь").fill(str(path))
+    page.locator("#dialog .btn.pri").click()
+
+
+def test_versions_are_compared(page, tmp_path):
+    page.keyboard.press("Control+s")
+    give_path(page, tmp_path / "Прежний.eom")
+    toasted(page, "Проект сохранён")
+    open_board(page, "ЩО")
+    page.locator("#page tr[data-pick]").nth(0).get_by_label("Длина, м").fill("61")
+    page.locator("#nav button[data-page=compare]").click()
+    page.get_by_text("Выбрать прежний файл").click()
+    give_path(page, tmp_path / "Прежний.eom")
+    page.wait_for_function("() => document.querySelector('#page').textContent.includes('Листов к перевыпуску')")
+    assert "ЩО, QF1." in page.inner_text("#page")
+    page.keyboard.press("Control+z")
+    page.wait_for_selector("text=После сравнения проект изменился")
+    page.get_by_text("Обновить", exact=True).click()
+    page.wait_for_selector("text=Различий нет")
+
+
+def test_own_series_is_loaded_and_used(page, tmp_path):
+    book = Workbook()
+    book.active.append(["Серия", "Изготовитель", "Вид", "Номиналы, А", "Характеристики", "Отключающая способность, кА"])
+    book.active.append(["АВ-Т", "Завод Т", "Модульный автомат", "6;10;16;20;25;32;40;50;63", "B;C;D", 10])
+    book.active.append(["Д-Т", "Завод Т", "Дифавтомат", "10;16;25;32", "C", 10])
+    book.save(tmp_path / "a.xlsx")
+    page.locator("#nav button[data-page=project]").click()
+    page.get_by_text("Загрузить из Excel…").click()
+    give_path(page, tmp_path / "a.xlsx")
+    page.get_by_role("button", name="Загрузить", exact=True).click()
+    page.wait_for_selector("input[name=series][value='АВ-Т']")
+    while page.locator("input[name=series]:checked").count():
+        page.locator("input[name=series]:checked").first.uncheck()
+    page.locator("input[name=series][value='АВ-Т']").check()
+    page.locator("select[name=rcbo]").select_option("Д-Т")
+    page.get_by_role("button", name="Подобрать", exact=True).click()
+    page.locator("#nav button[data-page=spec]").click()
+    page.wait_for_function("() => ['АВ-Т', 'Д-Т', 'Завод Т'].every(x => document.querySelector('#page').textContent.includes(x))")
+
+
+def test_lengths_from_the_plan(page, tmp_path):
+    import ezdxf
+
+    doc = ezdxf.new("R2013")
+    doc.units = ezdxf.units.MM
+    doc.modelspace().add_line((0, 0), (41000, 0), dxfattribs={"layer": "ЭОМ ЩО-1"})
+    doc.saveas(tmp_path / "план.dxf")
+    page.locator("#nav button[data-page=journal]").click()
+    page.get_by_text("Длины линий с плана…").click()
+    page.locator("#dialog input[name=extra]").fill("2,5")
+    page.get_by_role("button", name="Выбрать план…").click()
+    give_path(page, tmp_path / "план.dxf")
+    page.get_by_role("button", name="Загрузить", exact=True).click()
+    toasted(page, "Изменено длин: 1")
+    open_board(page, "ЩО")
+    assert values(page, "Длина, м")[0] == "43,5"

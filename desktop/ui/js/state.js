@@ -20,6 +20,9 @@ export const state = {
   folded: new Set(),
   catalog: null,
   clipboard: null,
+  mark: null,
+  find: '',
+  compare: null,
 };
 
 const undoStack = [];
@@ -84,7 +87,21 @@ export function change(edit, key = '') {
     // Приведённая длина не бывает больше полной: после укорочения линии считается заново.
     if (line.moment_length_m !== null && line.moment_length_m > lengthOf(line)) line.moment_length_m = null;
   }
+  dropOrphans(state.project);
   touched();
+}
+
+/** Вставленные элементы живут, пока есть их линия и щит. */
+function dropOrphans(project) {
+  if (!project.marks.length) return;
+  const lines = new Set(allLines().map(l => l.id));
+  const boards = new Set(project.boards.map(b => b.id));
+  const kept = project.marks.filter(m => {
+    if (m.line_id) return lines.has(m.line_id);
+    const board = /^(.+)-\d-\d+$/.exec(m.sheet)?.[1];
+    return !board || boards.has(board);
+  });
+  if (kept.length < project.marks.length) project.marks = kept;
 }
 
 function touched() {
@@ -115,6 +132,7 @@ export const canRedo = () => redoStack.length > 0;
 export function load(project, path, dirty = false) {
   state.project = project;
   Object.assign(state, {path, dirty, result: null, problem: '', page: 'tree', board: project.boards[0].id, line: null, sheet: 0});
+  Object.assign(state, {mark: null, find: '', compare: null});
   state.folded.clear();
   undoStack.length = redoStack.length = 0;
   if (!dirty) forgetRecovery();
@@ -146,21 +164,24 @@ export function recovery() {
 }
 
 export function select(patch) {
-  Object.assign(state, patch);
+  // Щит, линия или страница сменились — вставленный элемент больше не выделен.
+  Object.assign(state, {mark: null}, patch);
   keepSelection();
   notify('view');
 }
 
 /** Выделить линию, не перестраивая таблицу: иначе раскрытый список закрылся бы под курсором. */
 export function selectLine(id) {
-  if ((state.line ?? null) === id) return;
+  if ((state.line ?? null) === id && !state.mark) return;
   state.line = id;
+  state.mark = null;
   notify('line');
 }
 
 function keepSelection() {
   if (!boardOf(state.board)) state.board = root().id;
   if (state.line && !lineOf(state.line)) state.line = null;
+  if (!state.project.marks.some(m => m.id === state.mark)) state.mark = null;
 }
 
 /** Пока считается одна версия, следующие правки копятся; на экран попадает только последняя. */

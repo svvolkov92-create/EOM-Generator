@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 
+from . import catalog
 from .calc import LineResult, Result, shared_lines
 from .floors import flat_number
 from .guard import Verdict
@@ -72,15 +73,18 @@ def _project(result: Result) -> Iterator[Issue]:
     if isinstance(project.source, KnownFault):
         text = f"Iк взяты готовыми: {project.source.origin}. Угол сети неизвестен, расчёт выполнен в запас."
         yield Issue(Level.WARNING, "assumption", "ДОПУЩЕНИЕ: питающая сеть", text, "ГОСТ 28249-93")
+    used = {x.choice.device.series for x in result.lines.values()} | {x.device.series for x in result.inputs}
+    if blind := [s.name for s in catalog.of(project) if s.own and not s.source and s.name in used]:
+        text = f"{', '.join(blind)}: в каталоге отдела не указан документ изготовителя."
+        yield Issue(Level.WARNING, "catalog", "Аппараты без источника данных", text)
     if tables := unverified():
         yield Issue(Level.WARNING, "tables", "Таблицы не сверены вторым инженером", "; ".join(tables) + ".")
 
 
 def _inputs(result: Result) -> Iterator[Issue]:
     root = result.boards[result.tree.root.id]
-    icu = {b["series"]: b["icu_ka"] for b in table("devices")["breakers"]}
     for entry in result.inputs:
-        limit = icu[entry.breaker.split()[0]]
+        limit = entry.device.icu_ka
         margin = (entry.breaker_a - entry.demand.current_a) / entry.breaker_a * 100
         where = f"Ввод {entry.section}, {entry.breaker}"
         if root.ik3_ka > limit:
@@ -239,9 +243,9 @@ def _line(result: Result, item: LineResult) -> Iterator[Issue]:
     if line.cable_mm2 and choice.cable.mm2 != line.cable_mm2:
         text = f"{num(line.cable_mm2, 1)} мм² у марки {choice.cable.brand} не выпускается, показано {choice.cable.size}."
         yield issue(Level.ERROR, "absent", "Заданного сечения нет", text)
-    series = next((b for b in table("devices")["breakers"] if b["series"] == choice.device.series), None)
-    if line.device_a and series and line.device_a not in series["rated"]:
-        yield issue(Level.ERROR, "absent", "Заданного номинала нет в каталоге", f"{line.device_a} А, ближайшая серия — {series['series']}.")
+    series = next((s for s in catalog.of(result.project) if s.name == choice.device.series), None)
+    if line.device_a and series and line.device_a not in series.rated:
+        yield issue(Level.ERROR, "absent", "Заданного номинала нет в каталоге", f"{line.device_a} А, ближайшая серия — {series.name}.")
     if not line.length_m:
         yield issue(Level.ERROR, "length", "Не задана длина линии", "Без длины нельзя проверить потерю напряжения и отключение КЗ.")
     if line.board_id and (floors := result.tree.boards[line.board_id].floors) and line.length_m < floors[-1].offset_m:

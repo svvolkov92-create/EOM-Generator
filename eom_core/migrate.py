@@ -11,14 +11,15 @@ WAYS = {"E": "tray", "C": "wall", "B2": "pvc", "A2": "insulated", "D1": "ground"
 
 def migrate(data: Any) -> Any:
     """Непонятное возвращается как есть: ошибку назовёт проверка модели."""
-    if not isinstance(data, dict) or data.get("schema_version", 1) not in (1, 2):
+    if not isinstance(data, dict) or data.get("schema_version", 1) not in (1, 2, 3):
         return data
     result = copy.deepcopy(data)
     if result.get("schema_version", 1) == 1:
         for line in _lines(result):
             _to_second(line)
-    _to_third(result)
-    result["schema_version"] = 3
+    if result.get("schema_version", 1) < 3:
+        _to_third(result)
+    result["schema_version"] = 4  # в четвёртой версии только новые поля
     return result
 
 

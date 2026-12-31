@@ -1262,3 +1262,91 @@ textarea.inp {
   width: min(100%, 78vh);
   margin: 0 auto;
 }
+
+/* Палитра и вставленные элементы */
+.palette {
+  padding: 8px;
+  width: min(640px, 96vw);
+}
+.palette button {
+  border: 1px solid var(--ln);
+  border-radius: 7px;
+  background: var(--sf);
+  padding: 6px;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.palette button:hover,
+.palette button:focus {
+  background: var(--acc-bg);
+  border-color: var(--acc);
+}
+.free {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 2px 8px;
+}
+.free button {
+  min-height: 30px;
+  padding: 0 12px;
+}
+.symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+  padding: 0 2px;
+}
+.symbols button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+}
+.symbols svg {
+  width: 56px;
+  height: 56px;
+  background: #fff;
+  border-radius: 4px;
+}
+.view.placing,
+.view.placing rect.hit {
+  cursor: crosshair;
+}
+.view rect.hit[data-kind='mark'] {
+  cursor: move;
+}
+.view .rubber {
+  fill: none;
+  stroke: #e8731a;
+  stroke-width: 0.6;
+  stroke-dasharray: 3 2;
+  pointer-events: none;
+}
+.acts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.find {
+  margin-bottom: 6px;
+}
+nav .hitn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+nav .none {
+  margin: 4px 10px;
+  font-size: 13px;
+  color: var(--mut);
+}
+.card.below {
+  margin-top: 14px;
+}
+.note.in {
+  margin: 0;
+  padding: 10px 14px;
+}

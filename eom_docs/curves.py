@@ -49,7 +49,7 @@ def chain(result: Result, item: LineResult) -> list[Step]:
     top = next(x for x in (item, *_ancestors(result, item)) if x.board_id == tree.root.id) if board is tree.root else None
     entry = next((x for x in result.inputs if top and x.section == top.line.section and not top.line.reserved), None)
     if entry:
-        steps.append(Step(f"{tree.root.name}, ввод {entry.section}", guard.input_device(entry)))
+        steps.append(Step(f"{tree.root.name}, ввод {entry.section}", entry.device))
     return steps
 
 

@@ -1,6 +1,7 @@
 // Сборка экрана и обработка событий.
 import {
   addBoard,
+  addBond,
   addExtra,
   addLine,
   addPanel,
@@ -15,9 +16,11 @@ import {
   openFile,
   paste,
   release,
+  removeBond,
   removeExtra,
   removeLine,
   removePanel,
+  removeSeries,
   repeat,
   resetChoice,
   save,
@@ -26,12 +29,16 @@ import {
   setBuild,
   setKind,
   start,
+  usualBonds,
 } from './actions.js';
+import './cells.js';
 import {autoSelect, editLine, floorForm, importLoads, moveTo, removeAsked, showCurves} from './dialogs.js';
 import {$, h, redraw, svgNode, toast} from './dom.js';
 import './drag.js';
 import {openEditor} from './editor.js';
+import {catalogTemplate, compareAgain, loadCatalog, openCompareFile, planLengths, saveComparison} from './exchange.js';
 import {call, guardClose} from './host.js';
+import {markMenu, markOf, openPalette, removeMark, removeStray, repeatMark, turnMark} from './marks.js';
 import {openMenu} from './menu.js';
 import {badge, issuesOf, page, WITH_SHEET} from './pages.js';
 import {side} from './side.js';
@@ -87,15 +94,26 @@ function navigation() {
     ];
   };
   const title = text => h('div', {class: 'grp'}, text);
+  const find = h('input', {
+    class: 'inp find',
+    type: 'search',
+    value: state.find,
+    placeholder: 'Найти щит или линию',
+    'aria-label': 'Найти щит или линию',
+    data: {key: 'find'},
+  });
   return [
     title('Проект'),
     item('project', 'Исходные данные'),
     item('tree', 'Структура объекта'),
     title('Щиты'),
-    row(root(), 0),
+    find,
+    state.find.trim() ? matches() : row(root(), 0),
     title('Квартирные щиты'),
     state.project.boards.filter(b => b.role === 'flat').map(b => row(b, 0)),
     h('button', {class: 'add', data: {act: 'addPanel'}}, 'Добавить квартирный щит'),
+    title('Объект'),
+    item('bonds', 'Уравнивание потенциалов'),
     title('Результат'),
     item('loads', 'Расчёт нагрузок'),
     item('faults', 'Токи КЗ и защита'),
@@ -103,8 +121,30 @@ function navigation() {
     item('checks', 'Проверки', badge(state.result?.issues ?? [])),
     item('journal', 'Кабельный журнал'),
     item('spec', 'Спецификация'),
+    item('compare', 'Сравнение версий'),
     item('release', 'Выпуск комплекта'),
   ];
+}
+
+const FOUND = 30;
+
+/** Щиты и линии, в названии которых есть все слова запроса. */
+function matches() {
+  const words = state.find.trim().toLowerCase().split(/\s+/);
+  const fits = text => words.every(w => text.toLowerCase().includes(w));
+  const {boards} = state.project;
+  const list = [
+    ...boards
+      .filter(b => fits([b.name, ...b.floors.map(f => f.name)].join(' ')))
+      .map(b => h('button', {data: {board: b.id}}, b.name, ' ', badge(issuesOf(b.id)))),
+    ...boards.flatMap(b =>
+      b.lines
+        .filter(l => l.load && fits(`${l.name} ${l.position} ${b.name}`))
+        .map(l => h('button', {data: {goto: b.id, line: l.id}}, h('span', {class: 'hitn'}, l.name), h('small', {}, b.name))),
+    ),
+  ];
+  if (!list.length) return h('p', {class: 'none'}, 'Ничего не найдено.');
+  return [...list.slice(0, FOUND), list.length > FOUND && h('p', {class: 'none'}, `И ещё ${list.length - FOUND}. Уточните запрос.`)];
 }
 
 function render() {
@@ -131,6 +171,7 @@ let drawn = 0;
 function sheetsHere() {
   const all = state.result?.sheets ?? [];
   if (state.page === 'tree') return all.filter(s => s.id === 'tree');
+  if (state.page === 'bonds') return all.filter(s => /^bonds-[a-z]+$/.test(s.id));
   return all.filter(s => s.id.startsWith(`${state.board}-`) && /^\d-\d+$/.test(s.id.slice(state.board.length + 1)));
 }
 
@@ -140,7 +181,15 @@ async function drawSheet() {
   const sheet = list[Math.min(state.sheet, list.length - 1)];
   const view = $('#view');
   view.classList.toggle('stale', Boolean(state.problem));
-  if (!sheet) return;
+  $('#insert').disabled = !sheet;
+  if (!sheet) {
+    drawn += 1;
+    $('#sheetTitle').textContent = 'Листа пока нет';
+    $('#sheetInfo').textContent = '';
+    $('#sheetTabs').hidden = true;
+    view.replaceChildren();
+    return;
+  }
   const turn = ++drawn;
   const answer = await call('sheet', {sheet_id: sheet.id}).catch(() => null);
   if (!answer || turn !== drawn) return;
@@ -152,6 +201,7 @@ async function drawSheet() {
   );
   const {scrollTop, scrollLeft} = view;
   view.replaceChildren(svgNode(answer.svg));
+  view.dataset.sheet = sheet.id;
   fit(answer.size);
   view.scrollTop = scrollTop;
   view.scrollLeft = scrollLeft;
@@ -172,7 +222,11 @@ function highlight() {
   const board = state.line && lineOf(state.line)?.board_id;
   for (const hit of $('#view').querySelectorAll('.hit')) {
     const {id, kind} = hit.dataset;
-    const chosen = {line: id === state.line, board: id === (board ?? (state.line ? '' : root().id))};
+    const chosen = {
+      mark: id === state.mark,
+      line: !state.mark && id === state.line,
+      board: id === (board ?? (state.line ? '' : root().id)),
+    };
     hit.classList.toggle('on', Boolean(chosen[kind]));
   }
 }
@@ -202,6 +256,7 @@ const VALUES = {
   integer: node => Number(node.value),
   flag: node => node.checked,
   optional: node => node.value || null,
+  size: node => (node.value ? Number(node.value) : null),
   rule: node => ({yes: true, no: false})[node.value] ?? null,
   number: node => {
     const value = parse(node.value);
@@ -220,7 +275,8 @@ function assign(project, path, value) {
 }
 
 function edited(node) {
-  const {path, kind, rename, demand} = node.dataset;
+  const {path, kind, rename, demand, key} = node.dataset;
+  if (key === 'find') return select({find: node.value});
   if (rename) return renameBoard(rename, node.value);
   if (demand) return ownDemand(demand, parse(node.value));
   if (!path) return undefined;
@@ -257,7 +313,7 @@ document.addEventListener('input', event => {
 document.addEventListener('change', event => {
   const node = event.target;
   if (node.dataset.move) return moveLine(node.dataset.move, node.value);
-  if (node.dataset.setKind) return setKind(node.dataset.setKind, node.value);
+  if (node.dataset.setKind) return change(() => setKind(lineOf(node.dataset.setKind), node.value));
   if (node.dataset.build) return setBuild(node.dataset.build, node.value);
   if (node.dataset.source) return switchSource(node.value);
   if (node.tagName === 'SELECT' || node.type === 'checkbox') return edited(node);
@@ -372,8 +428,14 @@ document.addEventListener('contextmenu', event => {
   const row = event.target.closest('[data-menu]');
   if (!hit && !row && !event.target.closest('#view')) return;
   event.preventDefault();
+  if (!hit && !row && state.page === 'bonds') return undefined;
   if (!hit) return showMenu(row?.dataset.menu ?? '', event);
   const {kind, id} = hit.dataset;
+  if (kind === 'mark') {
+    if (!markOf(id)) return undefined;
+    select({mark: id});
+    return openMenu(event.clientX, event.clientY, 'Элемент на схеме', markMenu(id));
+  }
   if (kind === 'section') return showMenu('', event);
   return showMenu(kind === 'board' ? (feeders().get(id)?.line.id ?? '') : id, event);
 });
@@ -392,6 +454,16 @@ const ACTIONS = {
   addBoard: () => addBoard(state.page === 'tree' ? selectedBoard() : state.board),
   addPanel,
   addExtra,
+  addBond,
+  usualBonds,
+  catalogTemplate,
+  loadCatalog,
+  planLengths,
+  compareAgain,
+  openCompareFile,
+  saveComparison,
+  removeStray,
+  insert: () => openPalette($('#insert').getBoundingClientRect()),
   saveOffice,
   importLoads: () => importLoads(),
   removeBoard: () => (boardOf(state.board).role === 'flat' ? removePanel(state.board) : removeAsked(feeders().get(state.board).line.id)),
@@ -413,6 +485,11 @@ const CLICKS = {
   copy: repeat,
   remove: removeLine,
   removeExtra,
+  removeBond,
+  removeSeries,
+  removeMark,
+  turn: turnMark,
+  twin: repeatMark,
   auto: id => resetChoice(id),
   curves: showCurves,
   fold: id => {
@@ -451,7 +528,7 @@ document.addEventListener('click', event => {
 
 function clickSheet(hit) {
   const {kind, id, field} = hit.dataset;
-  if (kind === 'section') return;
+  if (kind === 'section' || kind === 'mark') return;
   selectLine(kind === 'board' ? (feeders().get(id)?.line.id ?? null) : id);
   $('tr.sel')?.scrollIntoView({block: 'nearest'});
   if (kind === 'cell') attempt(() => openEditor(field, id, hit.getBoundingClientRect()));

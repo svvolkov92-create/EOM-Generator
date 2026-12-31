@@ -11,7 +11,7 @@ from ezdxf.enums import TextEntityAlignment
 from ezdxf.layouts.base import BaseLayout
 
 from .sheet import Circle, Insert, Label, Segment, Sheet
-from .symbols import SYMBOLS
+from .symbols import SYMBOLS, placed
 
 STYLE = "EOM"
 GAP = 40.0  # между листами в пространстве модели
@@ -30,6 +30,11 @@ def write(sheets: Sequence[Sheet], path: Path) -> None:
     for name, parts in SYMBOLS.items():
         block = doc.blocks.new(f"EOM_{name}")
         for part in parts:
+            _draw(block, part, 0, "EOM_SYMBOL")
+    turned = {(i.symbol, i.turn) for s in sheets for i in s.items if isinstance(i, Insert) and i.turn}
+    for symbol, turn in sorted(turned):  # поворот — отдельным блоком: надписи внутри остаются горизонтальными
+        block = doc.blocks.new(_block(symbol, turn))
+        for part in placed(Insert(symbol, 0, 0, turn=turn)):
             _draw(block, part, 0, "EOM_SYMBOL")
     offset = 0.0
     model = doc.modelspace()
@@ -59,12 +64,16 @@ def _draw(layout: BaseLayout, item: Segment | Circle | Label | Insert, dx: float
 
 
 def _insert(layout: BaseLayout, item: Insert, dx: float) -> None:
-    insert = layout.add_blockref(f"EOM_{item.symbol}", (item.x + dx, item.y), {"layer": "EOM_SYMBOL"})
+    insert = layout.add_blockref(_block(item.symbol, item.turn), (item.x + dx, item.y), {"layer": "EOM_SYMBOL"})
     values = (("ID", item.element_id), *item.attributes) if item.element_id else item.attributes
     for tag, value in values:
         # Подписи на листе — обычный текст, а атрибуты хранят данные для обновления из модели.
         attribute = insert.add_attrib(tag, value, (item.x + dx, item.y), {"height": 2, "style": STYLE, "layer": "EOM_TEXT"})
         attribute.is_invisible = True
+
+
+def _block(symbol: str, turn: int) -> str:
+    return f"EOM_{symbol}_{turn}" if turn else f"EOM_{symbol}"
 
 
 def _layer(width: float) -> str:

@@ -17,7 +17,7 @@ from .selection import Condition, Device, let_through
 from .tables import table
 
 if TYPE_CHECKING:
-    from .calc import InputResult, LineResult, Result
+    from .calc import LineResult, Result
 
 FAR_M = 20.0  # точка КЗ для проверки на невозгорание, Ц-02-98(Э)
 
@@ -75,16 +75,12 @@ def worst_below(result: Result, item: LineResult) -> LineResult | None:
     return max(lower_lines(result, item), key=lambda x: (x.choice.device.trip_high_a, x.choice.device.rated_a), default=None)
 
 
-def input_device(entry: InputResult) -> Device:
-    return Device(entry.breaker.split()[0], entry.breaker_a, "", 3, 0, True)
-
-
 def _above(result: Result, board: Board, item: LineResult) -> tuple[Device, str] | None:
     tree = result.tree
     if board is tree.root:
         # Линия через АВР подключена до аппаратов секций: выше неё — защита питающей сети, она вне проекта.
         entry = next((x for x in result.inputs if x.section == item.line.section), None)
-        return (input_device(entry), f"{board.name}, ввод {entry.section}") if entry and not item.line.reserved else None
+        return (entry.device, f"{board.name}, ввод {entry.section}") if entry and not item.line.reserved else None
     if board.role == "flat":
         users = [result.lines[x.id] for _, x in tree.users(board)]
         if not users:

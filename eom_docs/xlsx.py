@@ -14,7 +14,15 @@ from .tables import Cell, Table
 SIDE = Side(style="thin", color="808080")
 BORDER = Border(left=SIDE, right=SIDE, top=SIDE, bottom=SIDE)
 MAX_WIDTH = 60
-NAMES = {"loads": "Нагрузки", "faults": "Токи КЗ", "selectivity": "Селективность", "journal": "Кабельный журнал", "spec": "Спецификация"}
+NAMES = {
+    "loads": "Нагрузки",
+    "faults": "Токи КЗ",
+    "selectivity": "Селективность",
+    "journal": "Кабельный журнал",
+    "spec": "Спецификация",
+    "changes": "Изменения",
+    "sheets": "Листы",
+}
 
 
 def write(tables: Sequence[Table], path: Path, heading: str) -> None:

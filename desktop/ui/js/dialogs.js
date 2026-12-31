@@ -34,7 +34,7 @@ const GROUPS = [
 
 /** Какие марки и автоматы рассматривать. scope — линия или щит, с которых открыли окно. */
 export async function autoSelect(scopeLine = null) {
-  const {settings} = state.project;
+  const {settings, catalog: own} = state.project;
   const brands = state.catalog.brands.map(b =>
     h(
       'tr',
@@ -62,14 +62,19 @@ export async function autoSelect(scopeLine = null) {
     ),
   );
   const series = (name, chosen) =>
-    state.catalog.breakers.map(b =>
+    [...state.catalog.breakers, ...own.filter(s => ['modular', 'moulded'].includes(s.kind)).map(s => ({...s, series: s.name}))].map(b =>
       h(
         'label',
         {class: 'chkl'},
         h('input', {type: 'checkbox', name, value: b.series, checked: chosen.includes(b.series)}),
-        `${b.series}, до ${b.rated.at(-1)} А, ${num(b.icu_ka)} кА`,
+        `${b.maker ? `${b.maker} ` : ''}${b.series}, до ${Math.max(...b.rated)} А, ${num(b.icu_ka)} кА`,
       ),
     );
+  /** Для дифавтоматов и выключателей нагрузки серия одна: из каталога программы или своя. */
+  const single = (name, title) => {
+    const found = own.filter(s => s.kind === name).map(s => [s.name, `${s.maker} ${s.name}`]);
+    return field(title, h('select', {class: 'inp', name}, options([['', 'из каталога программы'], ...found], settings[name])));
+  };
   const line = scopeLine && lineOf(scopeLine);
   const branch = line?.board_id ? below(boardOf(line.board_id)) : [];
   const scopes = {
@@ -116,12 +121,14 @@ export async function autoSelect(scopeLine = null) {
       h('fieldset', {class: 'fs2'}, h('legend', {}, 'Автоматы в ВРУ'), series('rootSeries', settings.root_breakers)),
       h('fieldset', {class: 'fs2'}, h('legend', {}, 'Автоматы в остальных щитах'), series('series', settings.breakers)),
     ),
+    own.some(s => s.kind === 'rcbo') && single('rcbo', 'Дифавтоматы'),
+    own.some(s => s.kind === 'switch') && single('switch', 'Выключатели нагрузки'),
     field(
       'Решения, принятые вручную',
       h('select', {class: 'inp', name: 'scope'}, options(pairs, line && isManual(line) ? Object.keys(scopes).at(-1) : 'none')),
     ),
     problem,
-  ];
+  ].filter(Boolean);
   const watch = () => {
     const form = $('#dialog form');
     const data = new FormData(form);
@@ -139,6 +146,7 @@ export async function autoSelect(scopeLine = null) {
     project.settings.cables = Object.fromEntries(GROUPS.map(([group]) => [group, fields.getAll(group)]));
     project.settings.breakers = fields.getAll('series');
     project.settings.root_breakers = fields.getAll('rootSeries');
+    for (const name of ['rcbo', 'switch']) if (fields.has(name)) project.settings[name] = fields.get(name);
     for (const x of scopes[fields.get('scope')]) Object.assign(x, {device_a: null, cable_mm2: null, brand: null, override_reason: ''});
   });
   const left = scopes.all.filter(isManual).length;
@@ -322,9 +330,9 @@ export async function editLine(id) {
     return;
   }
   const kind = fields.get('kind');
-  if (kind && kind !== load.kind) setKind(id, kind);
   change(() => {
     const target = lineOf(id);
+    if (kind && kind !== load.kind) setKind(target, kind);
     if (board) {
       const wasDefault = target.name === `Питание щита ${board.name}` && fields.get('line').trim() === target.name;
       boardOf(board.id).name = name;

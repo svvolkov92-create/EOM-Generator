@@ -260,7 +260,7 @@ def test_second_version_is_migrated():
     made = Project.model_validate(migrate(old))
     assert [b.role for b in made.boards] == ["board", "fire"]
     assert [made.boards[0].lines[0].grouped, made.boards[1].lines[0].grouped] == [None, 3]
-    assert migrate(made.model_dump(mode="json"))["schema_version"] == 3
+    assert migrate(made.model_dump(mode="json"))["schema_version"] == 4
 
 
 def test_balance_keeps_every_board_inside_the_limit():

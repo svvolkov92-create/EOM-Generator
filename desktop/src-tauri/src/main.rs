@@ -12,7 +12,7 @@ use tauri::Manager;
 /// Больше такого ответа расчёт не даёт: защита от неограниченного чтения в память.
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 /// Файлы, которые создаёт сама программа. Другие она не показывает.
-const OWN_FILES: [&str; 4] = ["dxf", "xlsx", "docx", "eom"];
+const OWN_FILES: [&str; 5] = ["dxf", "pdf", "xlsx", "docx", "eom"];
 
 struct Engine {
     child: Child,

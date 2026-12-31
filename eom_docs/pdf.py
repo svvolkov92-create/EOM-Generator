@@ -17,7 +17,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont, TTLibError
 
 from .sheet import Circle, Insert, Label, Segment, Sheet
-from .symbols import SYMBOLS
+from .symbols import SYMBOLS, placed
 
 MM = 72 / 25.4
 CAP = 1.36  # высота прописной буквы → кегль
@@ -195,8 +195,8 @@ def _characters(item: Segment | Circle | Label | Insert) -> str:
 
 def _draw(item: Segment | Circle | Label | Insert, font: _Font, dx: float, dy: float) -> Iterator[str]:
     if isinstance(item, Insert):
-        for part in SYMBOLS[item.symbol]:
-            yield from _draw(part, font, dx + item.x, dy + item.y)
+        for part in placed(item):
+            yield from _draw(part, font, dx, dy)
     elif isinstance(item, Segment):
         dash = f"[{_n(4 * MM)} {_n(2 * MM)}]" if item.dashed else "[]"
         ends = " ".join(_n(v * MM) for v in (item.x1 + dx, item.y1 + dy))

@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from itertools import pairwise
 
-from .sheet import NORMAL, THIN, Circle, Label, Segment
+from .sheet import NORMAL, THIN, Circle, Insert, Label, Segment
 
 Part = Segment | Circle | Label
 DEVICE_HEIGHT = 14.0
@@ -81,7 +81,58 @@ def _heater() -> list[Part]:
     return [*_rectangle(-4, -4, 8, 4), *(Segment(x, -4, x, 0) for x in (-2.0, 0.0, 2.0))]
 
 
+def _fuse() -> list[Part]:
+    return [Segment(0, 0, 0, DEVICE_HEIGHT, NORMAL), *_rectangle(-1.5, 3.5, 3, 7)]
+
+
+def _current_transformer() -> list[Part]:
+    return [Segment(0, 0, 0, DEVICE_HEIGHT, NORMAL), Circle(0, 7, 2.6, NORMAL), Segment(2.6, 7, 6, 7), Segment(3.6, 6, 4.4, 8), Segment(4.6, 6, 5.4, 8)]
+
+
+def _coil() -> list[Part]:
+    return [Segment(0, 0, 0, 4, NORMAL), *_rectangle(-4, 4, 8, 5), Segment(0, 9, 0, 13, NORMAL)]
+
+
+def _button() -> list[Part]:
+    """Замыкающий контакт с кнопкой."""
+    return [
+        Segment(0, 0, 0, 4, NORMAL),
+        Segment(0, 4, -3.2, 10.2, NORMAL),
+        Segment(0, 11, 0, DEVICE_HEIGHT, NORMAL),
+        Segment(-1.8, 7.4, -6, 7.4, THIN, True),
+        *_polyline([(-5, 5.4), (-6, 5.4), (-6, 9.4), (-5, 9.4)], NORMAL),
+    ]
+
+
+def _earth() -> list[Part]:
+    return [Segment(0, 0, 0, -5, NORMAL), *(Segment(-w, -5 - 1.5 * i, w, -5 - 1.5 * i, NORMAL) for i, w in enumerate((4.0, 2.6, 1.2)))]
+
+
+def placed(item: Insert) -> list[Part]:
+    """Блок на своём месте, с поворотом. Надписи внутри остаются горизонтальными."""
+    return [_moved(part, item.x, item.y, item.turn) for part in SYMBOLS[item.symbol]]
+
+
+def _moved(part: Part, dx: float, dy: float, turn: int) -> Part:
+    cos, sin = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[turn]
+
+    def at(x: float, y: float) -> tuple[float, float]:
+        return x * cos - y * sin + dx, x * sin + y * cos + dy
+
+    if isinstance(part, Segment):
+        return Segment(*at(part.x1, part.y1), *at(part.x2, part.y2), part.width, part.dashed)
+    if isinstance(part, Circle):
+        return Circle(*at(part.x, part.y), part.r, part.width, part.filled)
+    x, middle = at(part.x, part.y + part.height / 2)
+    return Label(part.text, x, middle - part.height / 2, part.height, part.anchor)
+
+
 SYMBOLS: dict[str, list[Part]] = {
+    "FUSE": _fuse(),
+    "CT": _current_transformer(),
+    "RELAY": _coil(),
+    "BUTTON": _button(),
+    "EARTH": _earth(),
     "BREAKER": _breaker(),
     "SWITCH": [*_contact(4), Segment(-1.3, DEVICE_HEIGHT - 3, 1.3, DEVICE_HEIGHT - 3, NORMAL), Circle(0, DEVICE_HEIGHT - 3.7, 0.7, NORMAL)],
     "CONTACTOR": _contactor(),

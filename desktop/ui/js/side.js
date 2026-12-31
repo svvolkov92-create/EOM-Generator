@@ -9,6 +9,12 @@ const row = (title, control) => h('div', {class: 'row'}, h('label', {}, title), 
 const group = (title, ...items) => h('fieldset', {class: 'fs'}, h('legend', {}, title), items);
 
 export function side() {
+  if (state.mark) return element();
+  if (state.page === 'bonds')
+    return [
+      h('h3', {}, 'Схема'),
+      h('p', {}, 'Проводники и сечения берутся из таблицы «Уравнивание потенциалов». Лист меняется вместе с ней.'),
+    ];
   const line = state.line && lineOf(state.line);
   if (!line) return house();
   const r = state.result?.lines[line.id];
@@ -96,6 +102,71 @@ export function side() {
     line.load?.kind === 'flats' && group('Квартира', panelChoice(line, at)),
     line.load && !inFloor && consumer(line, number, choice, flag, at),
     line.load && !inFloor && line.load.kind !== 'flats' && task(line, at),
+  ];
+}
+
+/** Элемент, вставленный вручную: надпись, размеры, спецификация. */
+function element() {
+  const index = state.project.marks.findIndex(m => m.id === state.mark);
+  const mark = state.project.marks[index];
+  const at = name => ({key: `mark/${mark.id}/${name}`, path: `marks.${index}.${name}`});
+  const text = (name, title, first = false) =>
+    row(
+      title,
+      h('input', {
+        class: 'inp',
+        value: mark[name],
+        maxlength: 200,
+        'aria-label': title,
+        'data-first': first,
+        data: {...at(name), kind: 'text'},
+      }),
+    );
+  const number = (name, title) =>
+    row(
+      title,
+      h('input', {class: 'inp', value: typed(mark[name]), inputmode: 'decimal', 'aria-label': title, data: {...at(name), kind: 'number'}}),
+    );
+  const extended = ['line', 'box'].includes(mark.kind);
+  const line = mark.line_id && lineOf(mark.line_id);
+  const symbol = state.catalog.symbols.find(s => s.id === mark.symbol)?.title;
+  return [
+    h('h3', {}, symbol ?? {text: 'Надпись', line: 'Линия', box: 'Рамка'}[mark.kind]),
+    h('p', {}, line ? `Привязан к линии «${line.name}» и двигается вместе с ней.` : 'Стоит на листе свободно.'),
+    !extended && text('text', 'Надпись', true),
+    !extended && number('height', 'Высота букв, мм'),
+    extended &&
+      row(
+        'Пунктир',
+        h('input', {
+          type: 'checkbox',
+          checked: mark.dashed,
+          'aria-label': 'Пунктир',
+          'data-first': true,
+          data: {...at('dashed'), kind: 'flag'},
+        }),
+      ),
+    group(
+      'Место, мм',
+      number('x', extended ? 'Начало, X' : 'X'),
+      number('y', extended ? 'Начало, Y' : 'Y'),
+      extended && [number('x2', 'Конец, X'), number('y2', 'Конец, Y')],
+    ),
+    mark.kind === 'symbol' &&
+      group(
+        'Спецификация',
+        text('spec', 'Наименование'),
+        text('spec_mark', 'Тип, марка'),
+        h('p', {class: 'note'}, mark.spec ? 'Войдёт в спецификацию: 1 шт.' : 'Пока наименование пустое, в спецификацию не входит.'),
+      ),
+    h(
+      'div',
+      {class: 'acts'},
+      !extended && h('button', {class: 'btn sm', data: {turn: mark.id}}, 'Повернуть'),
+      h('button', {class: 'btn sm', data: {twin: mark.id}}, 'Копировать'),
+      h('button', {class: 'btn sm', data: {removeMark: mark.id}}, 'Удалить'),
+    ),
+    h('p', {class: 'note'}, 'Перетащите мышью или двигайте стрелками на 1 мм. Delete — удалить, Esc — снять выделение.'),
   ];
 }
 

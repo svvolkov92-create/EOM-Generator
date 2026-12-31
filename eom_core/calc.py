@@ -6,7 +6,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
-from . import fault, guard, loads, selection, voltage
+from . import catalog, fault, guard, loads, selection, voltage
 from .fault import Pair
 from .guard import Guard
 from .loads import Demand
@@ -58,10 +58,17 @@ class InputResult:
 
     section: int
     demand: Demand
-    breaker_a: int
-    breaker: str
+    device: Device
     switch_a: int
     transformer: str
+
+    @property
+    def breaker_a(self) -> int:
+        return self.device.rated_a
+
+    @property
+    def breaker(self) -> str:
+        return f"{self.device.series} 3P {self.device.rated_a} А"
 
 
 @dataclass(slots=True)
@@ -140,7 +147,7 @@ def _pass(
             pair.high.three_phase_ka(volts),
             pair.low.plus_resistance(project.settings.arc_mohm).single_phase_ka(volts),
             drop,
-            _switch(chosen[feeder[1].id].device.rated_a) if feeder else "",
+            _switch(project, chosen[feeder[1].id].device.rated_a) if feeder else "",
             _meter(board, demands[board.id], tree.board_phase(board)),
         )
     return chosen
@@ -173,7 +180,7 @@ def _panel(project: Project, tree: Tree, demands: dict[str, dict[Mode, Demand]],
     low = pair.low.plus_resistance(project.settings.arc_mohm)
     phase = tree.board_phase(panel)
     result.boards[panel.id] = BoardResult(
-        panel, phase, 0, demands[panel.id], pair.high.three_phase_ka(volts), low.single_phase_ka(volts), drop, _switch(rated or 63)
+        panel, phase, 0, demands[panel.id], pair.high.three_phase_ka(volts), low.single_phase_ka(volts), drop, _switch(project, rated or 63)
     )
 
 
@@ -222,6 +229,8 @@ def _duty(
         brands=_brands(project, line, fire=fire, final=False, build=build),
         build=build,
         series=_series(project, tree, board),
+        catalog=catalog.of(project),
+        rcbo=_rcbo(project),
         grouped=neighbours(board, line),
         trip_need_a=max((d.trip_high_a for d in lower), default=0.0) if project.settings.selective else 0.0,
         near_m=max(0.0, line.length_m - last) if child.floors else None,
@@ -303,6 +312,8 @@ def _final_duty(project: Project, tree: Tree, board: Board, line: Line, load: Lo
         arc_protection=project.settings.arc_protection,
         brands=_brands(project, line, fire=load.is_fire_safety, final=load.kind is not Kind.FLATS or load.qty == 1),
         series=_series(project, tree, board),
+        catalog=catalog.of(project),
+        rcbo=_rcbo(project),
         grouped=neighbours(board, line),
         lowest_mm2=_lowest_mm2(project.settings, load.kind),
         magnetic=load.kind is Kind.FIRE and not load.overload_known,
@@ -315,11 +326,17 @@ def _lowest_mm2(settings: Settings, kind: Kind) -> float:
     return settings.socket_mm2 if kind in (Kind.SOCKET, Kind.CLEANING) else 0.0
 
 
-def _switch(rated: int) -> str:
-    for series in table("devices")["switches"]:
-        for amps in series["rated"]:
+def _rcbo(project: Project) -> catalog.Series:
+    return next(s for s in catalog.of(project) if s.kind == "rcbo" and project.settings.rcbo in ("", s.name))
+
+
+def _switch(project: Project, rated: int) -> str:
+    switches = [s for s in catalog.of(project) if s.kind == "switch"]
+    chosen = [s for s in switches if s.name == project.settings.switch]
+    for series in (*chosen, *(s for s in switches if not s.own)):
+        for amps in series.rated:
             if amps >= rated:
-                return f"{series['series']} {amps} А"
+                return f"{series.name} {amps} А"
     return f"выключатель нагрузки {rated} А"
 
 
@@ -344,7 +361,8 @@ def _inputs(project: Project, tree: Tree, result: Result) -> list[InputResult]:
     lines = [x for x in root.lines if not x.reserved]
     sections = sorted({x.section for x in lines}) or [1]
     whole = result.boards[root.id].worst
-    ratings = sorted({a for b in table("devices")["breakers"] for a in b["rated"] if b["type"] == "moulded"})
+    moulded = [s for s in catalog.of(project) if s.moulded and s.name in project.settings.root_breakers]
+    moulded += [s for s in catalog.builtin() if s.moulded and s not in moulded]
     found = []
     for section in sections:
         demand = loads.demand(project, tree.leaves(root, section), Mode.NORMAL, house=True)
@@ -352,10 +370,22 @@ def _inputs(project: Project, tree: Tree, result: Result) -> list[InputResult]:
         need = max(demand.current_a, max((d.rated_a for d in devices), default=0) * project.settings.step)
         if project.settings.selective:
             need = max(need, max((d.trip_high_a for d in devices), default=0) / table("devices")["trip"]["moulded"][0])
-        amps = next((a for a in ratings if a >= need - 1e-9), ratings[-1])
-        series = next(b["series"] for b in table("devices")["breakers"] if amps in b["rated"] and b["type"] == "moulded")
+        device = _input_device(moulded, need, result.boards[root.id].ik3_ka)
+        amps = device.rated_a
         # Переключатель вводов в послеаварийном режиме несёт весь дом.
         switch = next((a for a in (100, 250, 400, 630, 1000, 1600) if a >= max(whole.current_a, amps) - 1e-9), 1600)
         meter = _transformer(demand.current_a) if amps > table("devices")["ct"]["direct_max_a"] else "прямого включения"
-        found.append(InputResult(section, demand, amps, f"{series} 3P {amps} А", switch, meter))
+        found.append(InputResult(section, demand, device, switch, meter))
     return found
+
+
+def _input_device(series: list[catalog.Series], need: float, ik3_ka: float) -> Device:
+    """Наименьший номинал из отмеченных серий ВРУ, а если их не хватает — из каталога программы."""
+    options = [(a, s.icu_ka < ik3_ka, i, s) for i, s in enumerate(series) for a in s.rated if a >= need - 1e-9]
+    chosen = [x for x in options if x[3].own] or options
+    if chosen:
+        amps, _, _, best = min(chosen, key=lambda x: x[:3])
+    else:
+        best = max(series, key=lambda s: s.rated[-1])
+        amps = best.rated[-1]
+    return Device(best.name, amps, "", 3, best.icu_ka, True, trip=best.trip, maker=best.maker, code=best.code)

@@ -11,7 +11,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
-from . import fault, voltage
+from . import catalog, fault, voltage
+from .catalog import Series
 from .fault import Pair
 from .model import Kind, Line, Phase, Project, Segment, Way
 from .tables import interpolate, table
@@ -43,6 +44,9 @@ class Device:
     rcd_series: str = ""
     arc: bool = False
     magnetic: bool = False  # только электромагнитный расцепитель
+    trip: tuple[float, float] | None = None  # из каталога отдела, ×Iн
+    maker: str = ""
+    code: str = ""  # правило кода заказа
 
     @property
     def label(self) -> str:
@@ -60,6 +64,8 @@ class Device:
 
     def _trip(self, edge: int) -> float:
         data = table("devices")["trip"]
+        if self.trip:
+            return self.trip[edge] * self.rated_a
         if not self.moulded:
             return float(data[self.curve][edge] * self.rated_a)
         ratio = data["moulded"][edge]
@@ -132,6 +138,8 @@ class Duty:
     arc_protection: bool
     brands: tuple[str, ...]  # марки, которые можно рассматривать, по порядку
     series: tuple[str, ...]  # серии автоматов
+    catalog: tuple[Series, ...]  # все серии проекта
+    rcbo: Series
     build: str = "multi"  # у однофазной линии всегда многожильный кабель
     grouped: int = 1  # кабелей рядом в лотке или коробе
     lowest_mm2: float = 0.0  # наименьшее сечение, принятое в отделе
@@ -289,25 +297,23 @@ def _largest(duty: Duty) -> Device:
     return _rated_device(duty, _ratings(duty)[-1])
 
 
-def _catalog(duty: Duty) -> list[dict[str, Any]]:
+def _catalog(duty: Duty) -> list[Series]:
     """Серии, из которых можно выбирать для этой линии.
 
     Без теплового расцепителя — своя серия; крупнее неё есть только ВА88, об этом скажет проверка.
     """
-    breakers = table("devices")["breakers"]
+    breakers = [s for s in duty.catalog if s.kind in catalog.BREAKERS]
     if duty.magnetic:
-        return [b for b in breakers if b.get("magnetic") or b["type"] == "moulded"]
-    return [b for b in breakers if b["series"] in duty.series]
+        return [s for s in breakers if s.magnetic or (s.moulded and not s.own)]
+    return [s for s in breakers if s.name in duty.series]
 
 
 def _ratings(duty: Duty) -> list[int]:
     return sorted({a for b in _catalog(duty) for a in _rated(b, duty)})
 
 
-def _rated(breaker: dict[str, Any], duty: Duty) -> list[int]:
-    single = duty.phase is not Phase.ABC and "single_rated" in breaker
-    rated: list[int] = breaker["single_rated" if single else "rated"]
-    return rated
+def _rated(series: Series, duty: Duty) -> tuple[int, ...]:
+    return series.single_rated if duty.phase is not Phase.ABC and series.single_rated else series.rated
 
 
 def _needed_rating(duty: Duty) -> float:
@@ -328,21 +334,35 @@ def _rated_device(duty: Duty, rated: int) -> Device:
     wanted = duty.line.arc if duty.line.arc is not None else duty.arc_protection and duty.kind in ARC_KINDS
     arc = wanted and rated <= ARC_MAX_A and not duty.fire and not three
     rcd = duty.kind in RCD_KINDS and rated <= FINAL_MAX_A and not duty.fire
-    rcbo = data["rcbo"]
-    if rcd and not three and rated in rcbo["rated"] and rcbo["icu_ka"] >= ik_ka:
-        return Device(rcbo["series"], rated, "C", 2, rcbo["icu_ka"], False, 30, arc=arc)
-    everything = [b for b in data["breakers"] if not b.get("magnetic")]
-    fitting = [b for b in _catalog(duty) if rated in _rated(b, duty)] or [b for b in everything if rated in b["rated"]]
+    rcbo = duty.rcbo
+    if rcd and not three and rated in rcbo.rated and rcbo.icu_ka >= ik_ka:
+        curve = "C" if "C" in rcbo.curves else rcbo.curves[0]
+        return Device(rcbo.name, rated, curve, 2, rcbo.icu_ka, False, 30, arc=arc, trip=rcbo.trip, maker=rcbo.maker, code=rcbo.code)
+    everything = [s for s in catalog.builtin() if s.kind in catalog.BREAKERS and not s.magnetic]
+    fitting = [s for s in _catalog(duty) if rated in _rated(s, duty)] or [s for s in everything if rated in s.rated]
     if not fitting:  # номинал инженера вне каталога: ближайшая серия, проверку покажет отчёт
-        fitting = [min(everything, key=lambda b: min(abs(rated - a) for a in b["rated"]))]
-    series = next((b for b in fitting if b["icu_ka"] >= ik_ka * (1 - 1e-9)), fitting[-1])
-    moulded = series["type"] == "moulded"
-    if not moulded and curve not in series["curves"]:
-        curve = "C"
+        fitting = [min(everything, key=lambda s: min(abs(rated - a) for a in s.rated))]
+    series = next((s for s in fitting if s.icu_ka >= ik_ka * (1 - 1e-9)), fitting[-1])
+    moulded = series.moulded
+    if not moulded and curve not in series.curves:
+        curve = "C" if "C" in series.curves else series.curves[0]
     poles = 3 if three or moulded else 2 if duty.kind is Kind.FLATS else 1  # ввод квартиры — двухполюсный
     rcd_series = data["rcd"]["series"] if rcd else ""
-    magnetic = bool(series.get("magnetic"))
-    return Device(series["series"], rated, "" if moulded else curve, poles, series["icu_ka"], moulded, 30 if rcd else 0, rcd_series, arc, magnetic)
+    return Device(
+        series.name,
+        rated,
+        "" if moulded else curve,
+        poles,
+        series.icu_ka,
+        moulded,
+        30 if rcd else 0,
+        rcd_series,
+        arc,
+        magnetic=series.magnetic,
+        trip=series.trip,
+        maker=series.maker,
+        code=series.code,
+    )
 
 
 def _start_ka(duty: Duty) -> float:

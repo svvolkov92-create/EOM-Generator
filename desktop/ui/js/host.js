@@ -28,6 +28,10 @@ const FILTER = [{name: 'Проект ЭОМ', extensions: ['eom']}];
 
 export const pickFile = () => (tauri ? tauri.dialog.open({filters: FILTER, multiple: false}) : typed('Полный путь к проекту .eom'));
 
+const PLAN = [{name: 'Чертёж DXF', extensions: ['dxf']}];
+
+export const pickPlan = () => (tauri ? tauri.dialog.open({filters: PLAN, multiple: false}) : typed('Полный путь к плану .dxf'));
+
 const TABLE = [{name: 'Таблица Excel', extensions: ['xlsx']}];
 
 export const pickTable = () => (tauri ? tauri.dialog.open({filters: TABLE, multiple: false}) : typed('Полный путь к таблице .xlsx'));
