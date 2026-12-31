@@ -3,7 +3,7 @@ import {attempt, moveLine, removeBoard, removeLine, setKind} from './actions.js'
 import {$, ask, h, options, svgNode, toast} from './dom.js';
 import {call, pickFolder, pickTable} from './host.js';
 import {numbersOf, questionnaire} from './start.js';
-import {below, boardOf, change, feeders, isManual, lineOf, ownerOf, pathTo, root, select, state} from './state.js';
+import {below, boardOf, change, feeders, isManual, lineOf, ownerOf, root, select, state} from './state.js';
 import {BUILDS, KINDS, num, parse, PHASES, typed} from './words.js';
 
 const CANCEL = ['', 'Отмена'];
