@@ -321,6 +321,8 @@ const OFFICE_SETTINGS = [
   'pipe_step_m',
   'step',
   'arc_protection',
+  'selective',
+  'burn_by',
 ];
 const OFFICE_INFO = ['company', 'author', 'checker', 'chief'];
 const part = (source, names) => Object.fromEntries(names.map(name => [name, source[name]]));

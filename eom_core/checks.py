@@ -8,6 +8,7 @@ from enum import StrEnum
 
 from .calc import LineResult, Result, shared_lines
 from .floors import flat_number
+from .guard import Verdict
 from .model import Kind, KnownFault, Mode, Phase
 from .protocol import num
 from .tables import table, unverified
@@ -27,6 +28,7 @@ CONDITION_TITLES = {
     "busbar": "Шинопровод не выдержит ток КЗ",
     "fire": "Линия СПЗ неогнестойкая",
     "emergency": "Перегружена линия аварийного освещения",
+    "selective": "Нет автомата с нужной селективностью",
 }
 
 
@@ -47,7 +49,7 @@ class Issue:
 
 
 def check(result: Result) -> list[Issue]:
-    issues = [*_project(result), *_boards(result), *_flats(result), *_fire_panels(result), *_metering(result), *_cables(result)]
+    issues = [*_project(result), *_boards(result), *_flats(result), *_fire_panels(result), *_metering(result), *_cables(result), *_together(result)]
     for line in result.lines.values():
         issues.extend(_line(result, line))
     return sorted(issues, key=lambda i: i.level is not Level.ERROR)
@@ -175,6 +177,47 @@ def _cables(result: Result) -> Iterator[Issue]:
         yield Issue(Level.WARNING, "assumption", "ДОПУЩЕНИЕ: шинопровод", f"{_sentence(table('busbars')['pe_note'])}.", table("busbars")["meta"]["document"])
 
 
+def _together(result: Result) -> Iterator[Issue]:
+    yield from _not_selective(result)
+    for board in (*result.tree.ordered, *result.tree.panels):
+        own = [(result.lines[x.id], result.guards[x.id]) for x in board.lines if x.id in result.guards]
+        lamps = [item for item, g in own if g.verdict is Verdict.NONE and item.line.load and item.line.load.kind is Kind.EMERGENCY]
+        if lamps:
+            text = f"{board.name}: КЗ в одной группе погасит и остальные."
+            yield Issue(Level.WARNING, "together", "Аварийное освещение без селективности", text, "СП 256, п. 10.11", board.id, lamps[0].line.id)
+        for item, g in own:
+            for c in g.conditions:
+                if c.key == "leakage" and not c.ok:
+                    text = f"{num(c.value, 1)} мА при пределе {num(c.limit, 1)} мА: УЗО может отключаться без повреждения. Разделите линию."
+                    yield Issue(Level.WARNING, "leakage", "Большой ток утечки", text, c.source, board.id, item.line.id)
+        weak = [item for item, g in own if any(c.key in ("burn", "backup_trip") and not c.ok for c in g.conditions)]
+        if weak:
+            text = f"{board.name}: {', '.join(f'QF{x.number}' for x in weak)}. Если свой автомат откажет, питающий может не отключить КЗ сразу."
+            yield Issue(Level.WARNING, "burn", "Невозгорание кабеля не подтверждено", text, "Ц-02-98(Э), справочно", board.id, weak[0].line.id)
+
+
+def _not_selective(result: Result) -> Iterator[Issue]:
+    """Одно замечание на питающий щит: какие его автоматы отключатся вместе с нижними."""
+    found: dict[str, dict[str, tuple[list[str], list[str]]]] = {}
+    for board in (*result.tree.ordered, *result.tree.panels):
+        for line in board.lines:
+            g = result.guards.get(line.id)
+            if g is None or g.verdict is not Verdict.NONE:
+                continue
+            feeder = result.tree.feeder.get(board.id)
+            owner = feeder[0].id if feeder else board.id
+            uppers, lowers = found.setdefault(owner, {}).setdefault(g.upper.label, ([], []))
+            for names, name in ((uppers, g.upper_name.split(", ")[-1]), (lowers, result.lines[line.id].choice.device.label.split()[-1])):
+                if name not in names:
+                    names.append(name)
+    for owner, pairs in found.items():
+        text = "; ".join(f"{', '.join(uppers)} ({label}) — вместе с {', '.join(lowers)} ниже" for label, (uppers, lowers) in pairs.items())
+        hint = (
+            "" if result.project.settings.selective or result.tree.boards[owner].role == "flat" else " Помогает «Подбирать с селективностью» в исходных данных."
+        )
+        yield Issue(Level.WARNING, "together", "При КЗ отключится и питающий автомат", f"{_sentence(text)}.{hint}", "", owner)
+
+
 def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
@@ -187,7 +230,7 @@ def _line(result: Result, item: LineResult) -> Iterator[Issue]:
 
     for condition in choice.failed:
         # Доля потерь на питающую линию — внутренняя настройка, а не норма: конечные линии проверяются целиком.
-        level = Level.WARNING if condition.key == "drop" and line.board_id else Level.ERROR
+        level = Level.WARNING if condition.key == "selective" or (condition.key == "drop" and line.board_id) else Level.ERROR
         sign = "не больше" if condition.at_most else "не меньше"
         detail = f"Получилось {num(condition.value)} {condition.unit}, нужно {sign} {num(condition.limit)} {condition.unit}."
         yield issue(level, condition.key, CONDITION_TITLES[condition.key], detail, condition.source)

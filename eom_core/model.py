@@ -342,6 +342,8 @@ class Settings(Strict):
     socket_mm2: Section = Field(2.5, description="Наименьшее сечение розеточных групп, принятое в отделе")
     pipe_step_m: float = Field(0.3, gt=0, le=2, description="Шаг крепления труб")
     arc_protection: bool = Field(True, description="УЗДП по п. 10.14 СП 256")
+    selective: bool = Field(False, description="Подбирать питающие автоматы так, чтобы при КЗ ниже они не срабатывали мгновенно")
+    burn_by: Literal["own", "backup"] = Field("backup", description="Невозгорание кабеля: по своей или по резервной защите")
 
 
 class Info(Strict):

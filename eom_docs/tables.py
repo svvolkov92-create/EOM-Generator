@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from eom_core.calc import BoardResult, LineResult, Result
 from eom_core.floors import flat_number
+from eom_core.guard import Guard, Verdict
 from eom_core.loads import demand as node_demand
 from eom_core.model import Board, Line, Mode, Phase
 from eom_core.protocol import num
@@ -18,6 +19,8 @@ from eom_core.tree import Leaf
 MODES = {Mode.NORMAL: "Рабочий", Mode.ONE_INPUT: "Один ввод", Mode.FIRE: "Пожар"}
 
 Cell = str | float
+VERDICTS = {Verdict.FULL: "полная", Verdict.PARTIAL: "частичная", Verdict.NONE: "нет"}
+ORDER = {Verdict.FULL: 0, Verdict.PARTIAL: 1, Verdict.NONE: 2}
 CONTROL_CABLE = ("КВВГнг(А)-LS", "4×1,5")
 
 
@@ -31,7 +34,7 @@ class Table:
 
 
 def build(result: Result) -> list[Table]:
-    return [loads(result), faults(result), journal(result), specification(result)]
+    return [loads(result), faults(result), selectivity(result), journal(result), specification(result)]
 
 
 def short_name(board: Board) -> str:
@@ -115,6 +118,30 @@ def faults(result: Result) -> Table:
         "Запас, %",
     )
     return Table("faults", "Токи КЗ и проверка защиты", columns, tuple(rows))
+
+
+def selectivity(result: Result) -> Table:
+    """Строка на каждое сочетание аппаратов: щит, его питающий автомат и отходящие одного номинала."""
+    rows: dict[tuple[str, str, str], tuple[list[str], list[Guard]]] = {}
+    for item in _order(result):
+        if (g := result.guards.get(item.line.id)) is None:
+            continue
+        d = item.choice.device
+        key = (g.upper_name, f"{g.upper.series} {g.upper.label}", f"{d.series} {d.label}")
+        names, found = rows.setdefault(key, ([], []))
+        names.append(_designation(result, item))
+        found.append(g)
+    body: list[tuple[Cell, ...]] = []
+    for (name, upper, lower), (names, found) in rows.items():
+        worst = max(found, key=lambda g: (ORDER[g.verdict], g.fault_a))
+        places = ", ".join(dict.fromkeys(names))
+        body.append((name, upper, places, lower, worst.fault_a, worst.limit_a, VERDICTS[worst.verdict]))
+    columns = ("Аппарат выше", "Тип, номинал", "Линии", "Их аппарат", "Iк max за аппаратом, А", "Предел селективности Is, А", "Селективность")
+    note = (
+        "Токовая селективность по методике калькулятора IEK: до тока Is верхний аппарат мгновенно не сработает. "
+        "«Нет»: аппараты могут отключиться вместе при любом КЗ. В зоне перегрузки смотрите карту селективности."
+    )
+    return Table("selectivity", "Селективность аппаратов", columns, tuple(body), note)
 
 
 def journal(result: Result) -> Table:

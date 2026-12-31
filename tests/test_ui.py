@@ -274,7 +274,7 @@ def test_project_text_is_never_markup(page):
 
 
 def test_every_page_opens(page):
-    for name in ("project", "loads", "faults", "checks", "journal", "spec", "release"):
+    for name in ("project", "loads", "faults", "selectivity", "checks", "journal", "spec", "release"):
         page.locator(f"#nav button[data-page={name}]").click()
         assert page.locator("#page h1").count() == 1
 
@@ -289,7 +289,7 @@ def test_save_and_export(page, tmp_path):
     page.get_by_label("Папка для комплекта, полный путь").fill(str(tmp_path))
     page.get_by_text("Готово").click()
     page.wait_for_function("() => document.querySelector('#dialog').innerText.includes('Комплект записан')")
-    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".docx", ".dxf", ".eom", ".pdf", ".xlsx"]
+    assert sorted(p.suffix for p in tmp_path.iterdir()) == [".docx", ".dxf", ".eom", ".pdf", ".pdf", ".xlsx"]
 
 
 def test_foreign_page_cannot_command_the_engine(url):
@@ -375,3 +375,19 @@ def test_levels_are_typed_line_by_line(page):
     page.wait_for_timeout(400)
     assert page.locator("#problem").is_hidden()
     assert page.get_by_label("Этажи и отметки").input_value() == "Подвал\nКровля\n"
+
+
+def test_selectivity_is_explained_and_shown_on_curves(page):
+    open_board(page, "ЩС-ОДН")
+    page.locator("#page tr[data-pick]").nth(5).click()
+    page.wait_for_function("() => document.querySelector('#side').textContent.includes('Селективность при КЗ')")
+    assert "3P C20" in page.inner_text("#side")
+    page.locator("#side [data-curves]").click()
+    page.wait_for_selector("#dialog .curves svg")
+    assert "Карта селективности. ЩС-ОДН, QF6" in page.inner_text("#dialog")
+    page.keyboard.press("Escape")
+    page.locator("#nav button[data-page=project]").click()
+    page.get_by_label("Подбирать с селективностью при КЗ").check()
+    page.locator("#nav button[data-page=checks]").click()
+    page.wait_for_function("() => !document.querySelector('#page').textContent.includes('ВРУQF')")
+    page.wait_for_function("() => !document.querySelector('#page').textContent.includes('Помогает «Подбирать')")

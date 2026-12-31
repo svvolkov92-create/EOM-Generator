@@ -6,11 +6,12 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
-from . import fault, loads, selection, voltage
+from . import fault, guard, loads, selection, voltage
 from .fault import Pair
+from .guard import Guard
 from .loads import Demand
 from .model import Board, Kind, Line, Load, Mode, Phase, Project, Settings
-from .selection import Choice, Duty
+from .selection import Choice, Device, Duty
 from .tables import table
 from .tree import Leaf, Tree, fixed_as_load
 
@@ -71,6 +72,7 @@ class Result:
     lines: dict[str, LineResult] = field(default_factory=dict)
     inputs: list[InputResult] = field(default_factory=list)
     duties: dict[str, Duty] = field(default_factory=dict)
+    guards: dict[str, Guard] = field(default_factory=dict)
 
 
 def calculate(project: Project) -> Result:
@@ -81,13 +83,14 @@ def calculate(project: Project) -> Result:
     chosen: dict[str, Choice] = {}
     # Номинал питающей линии зависит от номиналов ниже, а они — от токов КЗ, то есть от сечений выше.
     for _ in range(MAX_PASSES):
-        previous = {key: c.device.rated_a for key, c in chosen.items()}
+        previous = {key: c.device for key, c in chosen.items()}
         chosen = _pass(project, tree, demands, origin, previous, result)
-        if previous == {key: c.device.rated_a for key, c in chosen.items()}:
+        if previous == {key: c.device for key, c in chosen.items()}:
             break
     for panel in tree.panels:
         _panel(project, tree, demands, panel, result)
     result.inputs = _inputs(project, tree, result)
+    result.guards = guard.build(result)
     return result
 
 
@@ -107,7 +110,7 @@ def _pass(
     tree: Tree,
     demands: dict[str, dict[Mode, Demand]],
     origin: Pair,
-    rated: dict[str, int],
+    placed: dict[str, Device],
     result: Result,
 ) -> dict[str, Choice]:
     volts = project.settings.u_fault
@@ -116,7 +119,7 @@ def _pass(
     for board in tree.ordered:
         pair, drop, path_m = upstream[board.id]
         for number, line in enumerate(board.lines, 1):
-            duty = _duty(project, tree, demands, board, line, pair, drop, path_m, rated)
+            duty = _duty(project, tree, demands, board, line, pair, drop, path_m, placed)
             # Повторный проход меняет условия лишь у части линий: остальным подбор уже сделан.
             choice = result.lines[line.id].choice if result.duties.get(line.id) == duty else selection.choose(duty, project)
             chosen[line.id] = choice
@@ -183,7 +186,7 @@ def _duty(
     pair: Pair,
     drop: float,
     path_m: float,
-    rated: dict[str, int],
+    placed: dict[str, Device],
 ) -> Duty:
     phase = tree.phase(board, line)
     if line.load is not None:
@@ -192,7 +195,8 @@ def _duty(
     worst = _feeder_demand(project, tree, demands, line, child, phase)
     leaves = tree.leaves(child)
     flats = [x for x in leaves if x.load.kind is Kind.FLATS]
-    below = max((rated.get(x.id, 0) for x in child.lines), default=0)
+    lower = [placed[x.id] for x in child.lines if x.id in placed]
+    below = max((d.rated_a for d in lower), default=0)
     steps = tree.depth(child) + tree.height(child)
     last = child.floors[-1].offset_m if child.floors else 0.0
     mean = sum(f.offset_m for f in child.floors) / len(child.floors) if child.floors else 0.0
@@ -219,6 +223,7 @@ def _duty(
         build=build,
         series=_series(project, tree, board),
         grouped=neighbours(board, line),
+        trip_need_a=max((d.trip_high_a for d in lower), default=0.0) if project.settings.selective else 0.0,
         near_m=max(0.0, line.length_m - last) if child.floors else None,
         moment_m=max(0.0, line.length_m - last + mean) if child.floors else None,
     )
@@ -343,8 +348,10 @@ def _inputs(project: Project, tree: Tree, result: Result) -> list[InputResult]:
     found = []
     for section in sections:
         demand = loads.demand(project, tree.leaves(root, section), Mode.NORMAL, house=True)
-        below = max((result.lines[x.id].choice.device.rated_a for x in lines if x.section == section), default=0)
-        need = max(demand.current_a, below * project.settings.step)
+        devices = [result.lines[x.id].choice.device for x in lines if x.section == section]
+        need = max(demand.current_a, max((d.rated_a for d in devices), default=0) * project.settings.step)
+        if project.settings.selective:
+            need = max(need, max((d.trip_high_a for d in devices), default=0) / table("devices")["trip"]["moulded"][0])
         amps = next((a for a in ratings if a >= need - 1e-9), ratings[-1])
         series = next(b["series"] for b in table("devices")["breakers"] if amps in b["rated"] and b["type"] == "moulded")
         # Переключатель вводов в послеаварийном режиме несёт весь дом.

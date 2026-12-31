@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from eom_core import __version__
+from eom_core import __version__, guard
 from eom_core.balance import balance_phases
 from eom_core.calc import BoardResult, LineResult, Result, calculate
 from eom_core.checks import Issue, Level, check
@@ -21,14 +21,20 @@ from eom_core.loads import Demand
 from eom_core.migrate import migrate
 from eom_core.model import SECTIONS, Project
 from eom_core.protocol import Step
-from eom_core.selection import Device, Offer, offers
+from eom_core.selection import Condition, Device, Offer, offers
 from eom_core.tables import table
-from eom_docs import album, dxf, pdf, report, svg, tables, xlsx
+from eom_docs import album, curves, dxf, pdf, report, svg, tables, xlsx
 from eom_docs.sheet import Sheet
 
 from . import files, intake
 
-DOCUMENTS = {"dxf": "Схемы", "pdf": "Схемы", "xlsx": "Таблицы", "docx": "Расчёт"}
+DOCUMENTS = {
+    "dxf": "Схемы.dxf",
+    "pdf": "Схемы.pdf",
+    "xlsx": "Таблицы.xlsx",
+    "docx": "Расчёт.docx",
+    "curves": "Карты селективности.pdf",
+}
 
 
 class Refusal(Exception):
@@ -47,6 +53,7 @@ class Engine:
             "offers": self.offers,
             "floors": self.floors,
             "sheet": self.sheet,
+            "curves": self.curves,
             "open": self.open,
             "save": self.save,
             "export": self.export,
@@ -54,6 +61,7 @@ class Engine:
             "import_loads": self.import_loads,
         }
         self._sheets: dict[str, Sheet] = {}
+        self._result: Result | None = None
 
     def handle(self, request: object) -> dict[str, Any]:
         if not isinstance(request, dict) or not isinstance(request.get("args", {}), dict):
@@ -88,10 +96,10 @@ class Engine:
         issues = check(result)
         draft = any(i.level is Level.ERROR for i in issues)
         sheets = album.build(result, date.today(), draft=draft)
-        self._sheets = {s.id: s for s in sheets}
+        self._sheets, self._result = {s.id: s for s in sheets}, result
         return {
             "boards": {key: _board(x) for key, x in result.boards.items()},
-            "lines": {key: _line(x) for key, x in result.lines.items()},
+            "lines": {key: _line(x) | _guard(result, x) for key, x in result.lines.items()},
             "inputs": [{"section": x.section, "breaker": x.breaker, "switch_a": x.switch_a, "meter": x.transformer} | _demand(x.demand) for x in result.inputs],
             "order": [b.id for b in result.tree.ordered],
             "issues": [_issue(i) for i in issues],
@@ -154,6 +162,13 @@ class Engine:
             raise Refusal("Такого листа нет, пересчитайте проект.")
         return {"svg": svg.render(found), "size": found.size}
 
+    def curves(self, line_id: str) -> dict[str, Any]:
+        """Карта селективности для линии последнего расчёта."""
+        if self._result is None or line_id not in self._result.lines:
+            raise Refusal("Такой линии нет, пересчитайте проект.")
+        found = curves.draw(self._result, self._result.lines[line_id])
+        return {"svg": svg.render(found), "title": found.title}
+
     def open(self, path: str) -> dict[str, Any]:
         return _dump(files.load_project(path))
 
@@ -171,7 +186,7 @@ class Engine:
         if errors and not draft:
             raise Refusal(f"Выпуск закрыт: ошибок проверки — {errors}. Исправьте их или выпустите черновик.")
         name = files.safe_name(model.info.code or model.info.name) + (" ЧЕРНОВИК" if errors else "")
-        written = [str(self._write(kind, result, issues, target / f"{name} {DOCUMENTS[kind]}.{kind}", bool(errors))) for kind in DOCUMENTS if kind in kinds]
+        written = [str(self._write(kind, result, issues, target / f"{name} {DOCUMENTS[kind]}", bool(errors))) for kind in DOCUMENTS if kind in kinds]
         return {"files": written, "draft": bool(errors)}
 
     def import_template(self, project: dict[str, Any], folder: str) -> dict[str, Any]:
@@ -195,7 +210,8 @@ class Engine:
         info = result.project.info
         writers: dict[str, Callable[[Path], None]] = {
             "dxf": lambda p: dxf.write(album.build(result, today, draft=draft), p),
-            "pdf": lambda p: _pdf(result, today, draft, p),
+            "pdf": lambda p: _pdf(result, album.build(result, today, draft=draft), "Схемы", p),
+            "curves": lambda p: _pdf(result, album.framed(result, curves.all_sheets(result), today, draft=draft), "Карты селективности", p),
             "xlsx": lambda p: xlsx.write(tables.build(result), p, ("ЧЕРНОВИК. " if draft else "") + (info.code or info.name)),
             "docx": lambda p: report.write(result, issues, p, today),
         }
@@ -209,10 +225,10 @@ def _failure(number: object, kind: str, error: str) -> dict[str, Any]:
     return {"id": number, "ok": False, "kind": kind, "error": error}
 
 
-def _pdf(result: Result, today: date, draft: bool, path: Path) -> None:
+def _pdf(result: Result, sheets: list[Sheet], title: str, path: Path) -> None:
     info = result.project.info
     try:
-        pdf.write(album.build(result, today, draft=draft), path, f"{info.code} {info.name}".strip())
+        pdf.write(sheets, path, f"{info.code} {info.name}. {title}".strip())
     except pdf.NoFont as exc:
         raise Refusal("PDF не записан: в системе нет шрифта с кириллицей. Установите ISOCPEUR или Arial.") from exc
 
@@ -289,20 +305,33 @@ def _line(item: LineResult) -> dict[str, Any]:
         "decided_by": c.decided_by,
         "manual": c.manual,
         "options": c.options,
-        "conditions": [
-            {
-                "title": x.title,
-                "value": x.value,
-                "limit": x.limit,
-                "unit": x.unit,
-                "at_most": x.at_most,
-                "ok": x.ok,
-                "margin": x.margin_percent,
-                "source": x.source,
-            }
-            for x in c.conditions
-        ],
+        "conditions": [_condition(x) for x in c.conditions],
     }
+
+
+def _condition(x: Condition) -> dict[str, Any]:
+    return {
+        "title": x.title,
+        "value": x.value,
+        "limit": x.limit,
+        "unit": x.unit,
+        "at_most": x.at_most,
+        "ok": x.ok,
+        "margin": x.margin_percent,
+        "source": x.source,
+    }
+
+
+def _guard(result: Result, item: LineResult) -> dict[str, Any]:
+    """Как аппарат уживается с соседями: выше — питающий, ниже — самый неудобный из отходящих."""
+    pairs = []
+    own, below = result.guards.get(item.line.id), guard.worst_below(result, item)
+    if own:
+        pairs.append({"with": f"{own.upper_name}: {own.upper.label}", "verdict": own.verdict, "limit": own.limit_a, "fault": own.fault_a})
+    if below and (lower := result.guards.get(below.line.id)):
+        name = f"{result.tree.boards[below.board_id].name}, QF{below.number}: {below.choice.device.label}"
+        pairs.append({"with": name, "verdict": lower.verdict, "limit": lower.limit_a, "fault": lower.fault_a})
+    return {"selectivity": pairs, "extra_conditions": [_condition(x) for x in own.conditions] if own else []}
 
 
 def _issue(issue: Issue) -> dict[str, Any]:

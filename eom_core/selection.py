@@ -136,6 +136,7 @@ class Duty:
     grouped: int = 1  # кабелей рядом в лотке или коробе
     lowest_mm2: float = 0.0  # наименьшее сечение, принятое в отделе
     magnetic: bool = False  # нужен автомат без теплового расцепителя
+    trip_need_a: float = 0.0  # с этого тока автоматы ниже отключаются сразу: верхний должен дождаться
     near_m: float | None = None  # ближнее ответвление стояка
     moment_m: float | None = None  # приведённая длина
 
@@ -458,6 +459,9 @@ def _evaluate(duty: Duty, device: Device, cable: Cable, project: Project) -> Cho
         conditions.append(Condition("fire", "Огнестойкая линия СПЗ", float(cable.fire_resistant), 1, "", False, "СП 6.13130.2025"))
     if duty.start_a:
         conditions.append(Condition("start", "Пуск двигателя не отключает аппарат", duty.start_a, device.trip_low_a, "А", True, "характеристика аппарата"))
+    if duty.trip_need_a:
+        source = "токовая селективность, методика IEK"
+        conditions.append(Condition("selective", "Селективность с автоматами ниже", device.trip_low_a, duty.trip_need_a, "А", False, source))
     if duty.kind is Kind.EMERGENCY:
         share = table("loads_sp256")["emergency"]["share"]
         conditions.append(
@@ -487,12 +491,14 @@ def _thermal(device: Device, cable: Cable, ik_ka: float) -> Condition:
     k_data = table("cables_50571")["heat_k"]
     k = k_data[cable.metal + ("_large" if cable.mm2 > k_data["large_from"] else "")]
     withstand = (k * cable.mm2 * cable.parallel) ** 2 / 1000
-    return Condition("thermal", "Термическая стойкость кабеля", _let_through(device, ik_ka), withstand, "кА²·мс", True, "ГОСТ Р 50571.4.43, п. 434.5.2")
+    return Condition("thermal", "Термическая стойкость кабеля", let_through(device, ik_ka), withstand, "кА²·мс", True, "ГОСТ Р 50571.4.43, п. 434.5.2")
 
 
-def _let_through(device: Device, ik_ka: float) -> float:
+def let_through(device: Device, ik_ka: float) -> float:
     """Энергия I²t, тыс. А²·с. Для модульных до 32 А — предел класса токоограничения 3."""
     data = table("devices")
+    if not math.isfinite(ik_ka):
+        return math.inf
     limits = data["let_through"]
     if not device.moulded and device.rated_a <= FINAL_MAX_A and ik_ka <= limits["ka"][-1]:
         # Для характеристики D стандарт предела не задаёт, берётся ряд C.

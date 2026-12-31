@@ -27,7 +27,7 @@ import {
   setKind,
   start,
 } from './actions.js';
-import {autoSelect, editLine, floorForm, importLoads, moveTo, removeAsked} from './dialogs.js';
+import {autoSelect, editLine, floorForm, importLoads, moveTo, removeAsked, showCurves} from './dialogs.js';
 import {$, h, redraw, svgNode, toast} from './dom.js';
 import './drag.js';
 import {openEditor} from './editor.js';
@@ -99,6 +99,7 @@ function navigation() {
     title('Результат'),
     item('loads', 'Расчёт нагрузок'),
     item('faults', 'Токи КЗ и защита'),
+    item('selectivity', 'Селективность'),
     item('checks', 'Проверки', badge(state.result?.issues ?? [])),
     item('journal', 'Кабельный журнал'),
     item('spec', 'Спецификация'),
@@ -413,6 +414,7 @@ const CLICKS = {
   remove: removeLine,
   removeExtra,
   auto: id => resetChoice(id),
+  curves: showCurves,
   fold: id => {
     if (!state.folded.delete(id)) state.folded.add(id);
     select({});

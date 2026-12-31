@@ -44,6 +44,7 @@ export function side() {
     line.board_id && state.page === 'tree' && h('button', {class: 'btn sm', data: {board: line.board_id}}, 'Открыть щит'),
     decision(line, r, at),
     r && conditions(r),
+    r?.selectivity.length > 0 && neighbours(line, r),
     group(
       'Линия',
       !inFloor &&
@@ -176,7 +177,7 @@ function conditions(r) {
   return h(
     'div',
     {},
-    r.conditions.map(c =>
+    [...r.conditions, ...r.extra_conditions].map(c =>
       h(
         'div',
         {class: 'cond', title: c.source},
@@ -186,6 +187,27 @@ function conditions(r) {
       ),
     ),
     r.options.length > 1 && h('p', {class: 'note'}, `Ещё подходят: ${r.options.slice(1).join('; ')}.`),
+  );
+}
+
+const VERDICTS = {full: ['ok', 'полная'], partial: ['ok', 'частичная'], none: ['no', 'нет']};
+
+/** Селективность с аппаратом выше и с самым неудобным ниже. */
+function neighbours(line, r) {
+  return group(
+    'Селективность при КЗ',
+    r.selectivity.map(x => {
+      const [mark, title] = VERDICTS[x.verdict];
+      const limit = x.verdict === 'partial' ? `, до ${num(x.limit, 0)} из ${num(x.fault, 0)} А` : '';
+      return h(
+        'div',
+        {class: 'cond', title: 'До этого тока верхний аппарат мгновенно не сработает'},
+        h('span', {class: mark}, mark === 'ok' ? '✓' : '✕'),
+        h('span', {}, x.with),
+        h('span', {}, `${title}${limit}`),
+      );
+    }),
+    h('button', {class: 'btn sm', data: {curves: line.id}}, 'Показать кривые'),
   );
 }
 

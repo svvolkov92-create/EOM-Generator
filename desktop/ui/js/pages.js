@@ -3,7 +3,7 @@ import {selectedBoard} from './actions.js';
 import {h, options} from './dom.js';
 import {routeText} from './editor.js';
 import {below, boardOf, errors, feeders, lengthOf, lineOf, pathTo, root, state} from './state.js';
-import {KINDS, MODES, num, PHASES, ROLES, typed} from './words.js';
+import {BURN, KINDS, MODES, num, PHASES, ROLES, typed} from './words.js';
 
 const input = (path, value, props = {}) =>
   h('input', {class: 'inp', value: typed(value), data: {key: path, path, kind: 'number'}, inputmode: 'decimal', ...props});
@@ -554,11 +554,29 @@ function project() {
         number('hot_c', 'Температура жилы, °C', 'Для потерь напряжения и наименьших токов КЗ.', true),
         number('arc_mohm', 'Сопротивление дуги, мОм', 'Для наименьших токов КЗ.', true),
         number('contact_mohm', 'Переходные контакты, мОм', null, true),
-        number(
-          'step',
-          'Ступень номиналов между щитами',
-          'Порядок по перегрузке. Селективность при КЗ проверяют по таблицам изготовителя.',
-          true,
+        number('step', 'Ступень номиналов между щитами', 'Порядок по перегрузке. Селективность при КЗ — ниже.', true),
+        field(
+          'Подбирать с селективностью при КЗ',
+          h('input', {
+            type: 'checkbox',
+            checked: s.selective,
+            'aria-label': 'Подбирать с селективностью при КЗ',
+            data: {key: 'selective', path: 'settings.selective', kind: 'flag'},
+          }),
+          'Питающие автоматы станут крупнее, вместе с ними — кабели.',
+        ),
+        field(
+          'Невозгорание кабеля проверять',
+          h(
+            'select',
+            {
+              class: 'inp',
+              'aria-label': 'Невозгорание кабеля проверять',
+              data: {key: 'burn_by', path: 'settings.burn_by', kind: 'choice'},
+            },
+            options(Object.entries(BURN), s.burn_by),
+          ),
+          'Ц-02-98(Э): свой автомат отказал, КЗ отключает питающий.',
         ),
         field(
           'УЗДП на групповых линиях',
@@ -714,6 +732,21 @@ function checks() {
   ];
 }
 
+/** Главное сверху: сколько линий прошло и где меньше всего запас. */
+function faultsSummary() {
+  const lines = Object.values(state.result.lines);
+  const failed = lines.filter(r => r.conditions.some(c => !c.ok)).length;
+  const alone = lines.filter(r => r.selectivity[0]?.verdict === 'none').length;
+  const value = (title, text, bad) => h('span', {}, `${title} `, h('b', {class: bad && 'bad'}, text));
+  return h(
+    'div',
+    {class: 'sum'},
+    value('Линий проверено', lines.length),
+    value('Не проходят', failed, failed > 0),
+    value('Без селективности с питающим автоматом', alone, alone > 0),
+  );
+}
+
 function report(id) {
   const t = state.result.tables.find(x => x.id === id);
   const right = t.columns.map((_, i) => t.rows.some(r => typeof r[i] === 'number'));
@@ -795,6 +828,7 @@ function release() {
       pick('dxf', 'Схемы, DXF.', `Листов: ${state.result.sheets.length}. Ведомость листов, структурная схема, ВРУ и все щиты.`),
       pick('pdf', 'Схемы, PDF.', 'Те же листы одним файлом, с оглавлением.'),
       pick('xlsx', 'Таблицы, XLSX.', 'Нагрузки, токи КЗ, кабельный журнал, спецификация.'),
+      pick('curves', 'Карты селективности, PDF.', 'Характеристики автоматов от ввода до групповой линии.'),
       pick('docx', 'Расчёт, DOCX.', 'Формулы, подстановки, источники, допущения и замены.'),
       h(
         'div',
@@ -807,7 +841,7 @@ function release() {
 }
 
 export const WITH_SHEET = new Set(['tree', 'board']);
-const NEEDS_RESULT = new Set(['loads', 'faults', 'checks', 'journal', 'spec', 'release']);
+const NEEDS_RESULT = new Set(['loads', 'faults', 'selectivity', 'checks', 'journal', 'spec', 'release']);
 const PAGES = {
   tree,
   board,
@@ -815,7 +849,8 @@ const PAGES = {
   loads,
   checks,
   release,
-  faults: () => report('faults'),
+  faults: () => [faultsSummary(), report('faults')],
+  selectivity: () => report('selectivity'),
   journal: () => report('journal'),
   spec: () => report('spec'),
 };

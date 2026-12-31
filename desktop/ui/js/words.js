@@ -19,6 +19,7 @@ export const MODES = {normal: 'Рабочий режим', one_input: 'Рабо�
 export const BUILDS = {multi: 'многожильный кабель', single: 'одножильные кабели', busbar: 'шинопровод'};
 export const CONTROLS = {'': 'без управления', photo: 'фотореле', sensor: 'датчик движения', contactor: 'контактор'};
 export const ROLES = {board: 'обычный щит', fire: 'панель ПЭСПЗ'};
+export const BURN = {backup: 'по питающему автомату', own: 'по своему автомату'};
 export const PHASES = [
   ['ABC', 'ABC'],
   ['A', 'A'],

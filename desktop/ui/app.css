@@ -1257,3 +1257,8 @@ textarea.inp {
   height: 118px;
   font: inherit;
 }
+.curves svg {
+  display: block;
+  width: min(100%, 78vh);
+  margin: 0 auto;
+}

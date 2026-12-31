@@ -24,14 +24,15 @@ result = call("calculate", project=project)
 assert not [i for i in result["issues"] if i["level"] == "error"]
 assert call("sheet", sheet_id="tree")["svg"].startswith("<svg")
 assert call("catalog")["brands"]
+assert call("curves", line_id=project["boards"][0]["lines"][0]["id"])["svg"].startswith("<svg")
 assert call("offers", project=project, line_id=project["boards"][0]["lines"][0]["id"])["cables"]
 assert call("floors", project=project, form={"parent_id": project["boards"][0]["id"], "replace_flats": True})["names"]
 with tempfile.TemporaryDirectory() as folder:
     path = str(Path(folder) / "Проверка.eom")
     call("save", project=project, path=path)
     assert call("open", path=path) == project
-    written = call("export", project=project, folder=folder, kinds=["dxf", "pdf", "xlsx", "docx"])["files"]
-    assert len(written) == 4
+    written = call("export", project=project, folder=folder, kinds=["dxf", "pdf", "xlsx", "docx", "curves"])["files"]
+    assert len(written) == 5
     assert all(Path(f).stat().st_size > 1000 for f in written)
     template = call("import_template", project=project, folder=folder)["path"]
     assert call("import_loads", project=project, path=template, source="ОВ")["rows"] == []

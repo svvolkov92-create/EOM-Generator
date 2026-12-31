@@ -7,6 +7,7 @@ from typing import Literal
 
 Anchor = Literal["left", "middle", "right"]
 FORMATS = {
+    "А4": (210.0, 297.0),
     "А3": (420.0, 297.0),
     "А4×3": (630.0, 297.0),
     "А4×4": (841.0, 297.0),

@@ -1,6 +1,6 @@
 // Окна с вопросами: подбор по маркам, анкета этажных щитов, свойства щита и линии, перенос.
 import {attempt, moveLine, removeBoard, removeLine, setKind} from './actions.js';
-import {$, ask, h, options, toast} from './dom.js';
+import {$, ask, h, options, svgNode, toast} from './dom.js';
 import {call, pickFolder, pickTable} from './host.js';
 import {below, boardOf, change, feeders, isManual, lineOf, ownerOf, pathTo, root, select, state} from './state.js';
 import {BUILDS, KINDS, num, parse, PHASES, typed} from './words.js';
@@ -470,4 +470,19 @@ async function previewLoads(path, source) {
   change(project => (project.boards = made.project.boards));
   select({page: 'tree', line: null});
   toast(`Загружено линий: ${loaded}. Отменить — Ctrl+Z.`);
+}
+
+// --- карта селективности --------------------------------------------------------------------------------------------
+
+/** Характеристики аппаратов от ввода до линии. Лист тот же, что в выпуске PDF. */
+export async function showCurves(lineId) {
+  const answer = await call('curves', {line_id: lineId});
+  const legend =
+    'Толстая линия — нижний аппарат. Если зоны не пересекаются, отключится только он. Вертикали — токи КЗ за нижним аппаратом и в конце линии.';
+  await ask(
+    answer.title,
+    [h('div', {class: 'curves'}, svgNode(answer.svg)), h('p', {class: 'note'}, legend)],
+    [['', 'Закрыть', true]],
+    true,
+  );
 }
